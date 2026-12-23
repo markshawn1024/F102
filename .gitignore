@@ -1,0 +1,10 @@
+.build/
+artifacts/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+!artifacts/
+artifacts/*
+!artifacts/Samples/
+artifacts/Samples/*
+!artifacts/Samples/B/
