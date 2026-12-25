@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if find F102 Tests scripts F102.xcodeproj -iname 'API key.txt' | grep -q .; then echo "凭证不能放入构建目录"; exit 1; fi
 stage=$1
 dir="artifacts/$stage"
 mkdir -p "$dir"
@@ -32,7 +33,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 with ZipFile(argv[1], 'x', ZIP_DEFLATED) as archive:
     for path in map(Path, argv[2:]):
         for file in (path.rglob('*') if path.is_dir() else [path]):
-            if file.is_file() and 'xcuserdata' not in file.parts and file.name != '.DS_Store':
+            if not file.is_symlink() and file.name.casefold() != "api key.txt" and file.is_file() and 'xcuserdata' not in file.parts and file.name != '.DS_Store':
                 archive.write(file)
 PYTHON
 fi

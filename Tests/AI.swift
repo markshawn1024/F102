@@ -4,17 +4,13 @@ import XCTest
 @testable import F102
 
 final class AI: XCTestCase {
-    let config = Service(text: "test-text", image: "test-image")
+    let config = Service(region: "北京")
     func response(_ rows: [[String: String]]) throws -> Data {
         let json = try JSONSerialization.data(withJSONObject: ["items": rows])
         return try JSONSerialization.data(withJSONObject: [
-            "status": "completed",
-            "output": [
-                [
-                    "type": "message",
-                    "content": [["type": "output_text", "text": String(decoding: json, as: UTF8.self)]],
-                ]
-            ],
+            "choices": [
+                ["finish_reason": "stop", "message": ["content": String(decoding: json, as: UTF8.self)]]
+            ]
         ])
     }
     func testOfflineAndPrivacy() throws {
@@ -24,9 +20,10 @@ final class AI: XCTestCase {
             XCTAssertFalse(plan.inputs[0].contains(secret))
         }
         XCTAssertThrowsError(try plan.request(config, token: "", index: 0))
-        XCTAssertThrowsError(try Service(base: "https://example.org/?key=invalid").endpoint())
+        XCTAssertThrowsError(
+            try Service(region: "北京", workspace: "https://example.org/?key=invalid").endpoint())
         let request = try plan.request(config, token: "unit-test", index: 0)
-        XCTAssertEqual(request.url?.path, "/v1/responses")
+        XCTAssertEqual(request.url?.path, "/compatible-mode/v1/chat/completions")
         XCTAssertFalse(String(decoding: request.httpBody!, as: UTF8.self).contains("unit-test"))
         let shot = try plan.parse(response([["text": "运营看向监视器", "size": "近景"]]), status: 200)[0]
         XCTAssertEqual(shot.shot.size, "近景")
@@ -86,9 +83,11 @@ final class AI: XCTestCase {
     }
     @MainActor func testImageAndHistory() throws {
         let plan = RequestPlan(.drawing, "全景")
-        let request = try plan.request(config, token: "test", index: 0)
-        XCTAssertEqual(request.url?.path, "/v1/images/generations")
-        XCTAssertTrue(String(decoding: request.httpBody!, as: UTF8.self).contains("low"))
+        let request = try plan.request(Service(region: "北京", workspace: "ws-test"), token: "test", index: 0)
+        XCTAssertEqual(request.url?.path, "/compatible-mode/v1/images/generations")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+        XCTAssertEqual(object["response_format"] as? String, "b64_json")
+        XCTAssertNil(object["quality"])
         let image = NSImage(size: NSSize(width: 30, height: 40))
         image.lockFocus()
         NSColor.red.setFill()
@@ -108,5 +107,34 @@ final class AI: XCTestCase {
         XCTAssertEqual(s.book.shots[0].alternatives, ["original.png"])
         XCTAssertEqual(try Data(contentsOf: s.url(s.book.shots[0].image)), bytes)
         XCTAssertThrowsError(try plan.parse(Data(#"{"data":[{"b64_json":"YWJj"}]}"#.utf8), status: 200))
+    }
+}
+extension AI {
+    @MainActor func testCandidateSceneGroupsAndKnownParameters() throws {
+        let plan = RequestPlan(.shots, "合成场记")
+        let payload = try response([
+            [
+                "text": "采访", "scene": "室内", "lens": "70 mm", "angle": "平视", "motion": "推", "speed": "慢速",
+                "note": "待核实",
+            ],
+            ["text": "窗外", "scene": "外景"],
+            ["text": "补镜", "scene": "室内"],
+            ["text": "独立"],
+        ])
+        let proposals = try plan.parse(payload, status: 200)
+        let source = Origin(draft: UUID(), blocks: [UUID()], quote: "原文")
+        var board = Draft(kind: .shots)
+        let shots = board.insertProposals(proposals, origin: source, target: nil)
+        XCTAssertEqual(board.state.scenes.count, 2)
+        XCTAssertEqual(board.items.map(\.text), ["采访", "补镜", "窗外", "独立"])
+        XCTAssertEqual(shots[0]["焦段"], "70 mm")
+        XCTAssertEqual(shots[0]["速度"], "慢速")
+        XCTAssertEqual(shots[0].info.origin, source)
+        XCTAssertEqual(shots[0].note, "待核实")
+        XCTAssertNil(shots[3].info.scene)
+        XCTAssertThrowsError(try plan.parse(response([["text": "镜头", "motion": "固定、推"]]), status: 200))
+        XCTAssertThrowsError(
+            try plan.parse(
+                response([["text": "镜头", "scene": String(repeating: "字", count: 130)]]), status: 200))
     }
 }

@@ -2,32 +2,24 @@
 
 F102 是一款面向人物纪录片制作的原生 Mac 应用，支持创作、分镜、拍摄安排、素材筛选与剪辑交接。
 
-Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27.3、Swift 6.4.4。采用本机临时签名，未公证或发布。工程和界面为原生 SwiftUI 与 AppKit。四个版本共用应用标识，使用时只打开一个版本，日常使用 D。
+Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27.3、Swift 6.4.4。采用本机临时签名，未公证或发布。工程和界面为原生 SwiftUI 与 AppKit。Batch 1 与旧版共用应用标识，同一时间请只打开一个版本。默认使用 Batch 1。
 
-## 从源码运行
+## 直接试用
 
-在 Xcode 中打开 [F102.xcodeproj](F102.xcodeproj)，选择共享方案 F102，按 ⌘R 运行。也可在仓库根目录执行以下命令，构建、测试并打开应用。
+如果已有交付包，双击包内的 F102.app。用源码构建时，在项目根目录运行 `scripts/package-batch1.sh`，然后打开命令输出目录中的 F102.app。应用和本机验收资料不会上传到仓库。请阅读[试用说明](Batch1-Trial.zh-CN.md)和[回归测试报告](docs/Batch1-Regression.zh-CN.md)。
 
-```sh
-scripts/check.sh D
-open artifacts/D/F102.app
-```
+1. 从创作区写采访稿、排 Moodboard 或在任一模块新建独立稿件。选区创建镜头会保留来源快照。
+2. 在分镜表点选景别和技术参数，故事板共用同一批镜头。拖动镜号、画面或行内空白处排序。按住 ⌘ 多选或 ⇧ 连选后可整组拖动。自动镜号随顺序更新，手动镜号保留。多选后可以加入指定拍摄日，支持重复排拍。分镜顺序与拍摄顺序相互独立。
+3. 拍摄日按执行顺序排计划，在具体安排上新建或共享机位灯光图。更改共用图前检查关联项。确认通告后从旧版本另开草稿，核对计划差异再导出。独立通告以后可手工关联。
+4. 项目选择器只筛选前期稿件。「查看本范围引用」可核对关联。移动稿件会断开外部资源与上游引用，建议先复制再核对。
 
-仓库包含[开发任务书](F102-Codex-macOS-Full.zh-CN.md)和合成测试素材。应用、构建日志、测试资料库和导出样张保留在本地。
-
-## 第一次试用
+## 独立试用素材库
 
 1. 打开「素材」，选择「打开素材文件夹」，指向 [测试素材 B](artifacts/Samples/B)。不必建立项目或前期稿件。
 2. 选择 Jack 的 C0041.MP4，源起始码显示 01:00:00:00。按 I，播放一小段，暂停后按 O。O 包含当前帧，保存的终点是下一帧边界。用逐帧按钮可精确微调。光标在文本框中时请点击文件行或播放器后再按键。
 3. 从「保存选段」选「保存并加入精选」，修改选段名与标签。退出重开，在选段中点「回看」，或在「精选」调整顺序、连续预览并导出 CSV。
 4. 需要剪辑工程时选「交给剪辑师」，选择软件和范围，再选原片目录之外的位置。拖出原片只传整个文件，时间线才保留入出点。不要将同名文件按文件名自动重连。
-5. 运行测试后，可在本地查看六份 A4 样张 `artifacts/Samples/A`、三段精选清单 `artifacts/Samples/精选.csv` 和两款软件的交接样张 `artifacts/Samples/C`。样张引用本机绝对路径，移动工程后请重新扫描和生成。
 
-## 独立操作
-
-- 创作稿可逐块输入、粘贴、拖入 JPG 或 PNG。选中文字后创建镜头，或选择 AI 辅助。点击图片可放大、打印、导出单张俯视图。图片主动复制至应用目录，新文件名使用 UUID。
-- 分镜表和故事板共用镜头。点击画面替换参考图，俯视图用单独菜单关联。删除已排期的镜头时可取消，或将安排转成自由事项。
-- 拍摄日可单独开空白通告。计划右侧镜头可重复添加或拖入指定位置。生成通告会创建新草稿，旧稿保留。各稿件右上角单独导出 PDF，系统面板选择路径并确认同名覆盖。
 - 扫描只引用文件。按来源、相对路径和卷、文件编号、大小、修改时间复核。目录离线请在「来源」菜单重新选择。身份冲突不会自动继承编辑。移出素材库只隐藏来源，可从来源菜单重新打开。筛选同类取并集，跨类取交集，智能集合保存规则，精选保存手工顺序。
 - 拍摄记录允许先粘贴再断句。空字段待确认，人工核对路径、摄影师、日期和冲突后再确认关联。建议和保存原文都不会自动关联。
 - 视频逐帧读取呈现样本时间，长片生成索引需要等待。LUT 仅读取标准 0…1 输入域的 3D .cube，尺寸 2 至 128。Sony 输入选项关闭 Core Image 工作空间转换，需自行提供匹配输入的 LUT。仅供视频预览，不约定监看色准。无时间码时标示相对位置。
@@ -35,34 +27,33 @@ open artifacts/D/F102.app
 
 ## 数据与开发
 
-默认目录为 ~/Library/Application Support/F102。drafts.json 保存稿件、引用和当前页面，Images 存参考图，index.sqlite 为素材索引及人工整理记录。建议退出后备份整个目录。请勿同时运行不同阶段对同一库写入。没有对原有数据库做迁移。A 不认识后续的「素材」页面状态，需试用旧版本时建议使用独立目录。
+正式目录为 `~/Library/Application Support/F102`。drafts.json 存稿件和引用，Images 存参考图，index.sqlite 存素材索引与人工整理。先退出所有版本并备份整个目录。旧版用户点「备份并打开」后才转换稿件，原 JSON 及图片保存在同目录 Backups 下。需要回退时先另存当前目录，再从同一备份恢复原 JSON 和缺图，保留新图及素材库。已升级的稿件请勿用旧版本编辑。
+
+使用 [F102.xcodeproj](F102.xcodeproj) 的共享方案 F102。Xcode 派生产品和预览默认用临时开发目录，指定 F102_HOME 时使用隔离设置与测试凭证。XCTest 的工作库和输出分别隔离。仓库保留[历史任务书](F102-Codex-macOS-Full.zh-CN.md)和合成测试素材。缺测试片时可用带 libx264 的 ffmpeg 执行 scripts/fixtures.sh 生成。正常回归直接使用已有测试片。
 
 ```sh
-open -n --env F102_HOME="$(mktemp -d)" "$PWD/artifacts/D/F102.app"
+scripts/batch-test.sh local
+run="$(ls -td .build/batch/local.*/ | head -1)"
+scripts/validate.sh "$run/Samples/C"
+scripts/package-batch1.sh --verify-only
 ```
 
-使用 Xcode 打开 F102.xcodeproj 并选共享 F102 Scheme。无第三方运行时依赖。完整工程随附测试片，若缺失则开发机用装有 libx264 的 ffmpeg 运行 scripts/fixtures.sh 生成。测试库使用临时目录，PDF、CSV 和 XML 样张写入本工程的 artifacts/Samples。执行如下命令复验。
+测试产物在独立目录的 Samples 下，其中 A 为分页样张、B 为测试素材副本、C 为 XML 与 CSV。Documentary 是试拍输出，Trial 是合成库，Windows 是窗口渲染。保留所需证据后可清理已完成的测试目录。请保留版本管理中的 `artifacts/Samples/B` 原始测试素材。
 
-```sh
-scripts/fixtures.sh
-xcodebuild -project F102.xcodeproj -scheme F102 -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build" clean build test
-scripts/validate.sh
-```
-
-阶段脚本为 scripts/check.sh A、B、C、D，分别在各阶段源码完成时执行。脚本中的字母只决定归档目录，重建历史版本请先解压对应的 source.zip 到新目录。用 scripts/check.sh dev 复测当前代码可避免更新归档。每个阶段保存日志、源码和 F102.app，归档应用移出了测试插件并重新签名。命令行如出现 AppIntents 元数据跳过提示，工程未使用 AppIntents。
+日常核验用 `--verify-only`，完成 Release 编译、验签和资源检查后不保留额外应用。正式交付时运行 `scripts/package-batch1.sh`，在新的时间戳目录生成一份签名应用。两种模式都清理本次临时构建目录。新版本验收后再归档旧应用，保留原报告与样张。重签名可能触发系统钥匙串重新授权。
 
 ## 交接复核
 
 每次输出新目录，内含 XML、素材.csv、选段.csv、标记.csv 及说明。源时间保留有理数。精选时间线仅传递同帧率、帧边界明确、无偏移的常规视频及单轨单声道或双声道音频。可变帧率可在应用内按样本标记，时间线交接拒绝不规则采样、帧尾不完整、多音轨、混合帧率等情况。请按帧率拆单，或显式排除并查看报告。FCP 时间线默认 1080p，源文件仍为原分辨率。两端均不烘焙 LUT。
 
-- Final Cut Pro 13.0.1 已用指定隔离库导入 25 fps 和 30000/1001 fps 的精选时间线。初次导入出现项目格式和 DF 属性警告，修复后使用独立 1080p 序列预设。复核脚本 [check-import.py](scripts/check-import.py) 依赖本地隔离测试资料库。测试副本添加了 [Apple 的导入选项](https://developer.apple.com/documentation/professional-video-applications/import-options) 指向独立资料库。新建空资源库，选择文件、导入、XML，再选 F102.fcpxml。确认素材路径、范围关键词、时间点标记和原片可延展性。不要把测试 XML 导入工作库。
+- 历史记录中，Final Cut Pro 13.0.1 已用指定隔离库导入 25 fps 和 30000/1001 fps 的精选时间线。初次导入出现项目格式和 DF 属性警告，修复后使用独立 1080p 序列预设。复核脚本 [check-import.py](scripts/check-import.py) 依赖本地隔离测试资料库。测试副本添加了 [Apple 的导入选项](https://developer.apple.com/documentation/professional-video-applications/import-options) 指向独立资料库。新建空资源库，选择文件、导入、XML，再选 F102.fcpxml。确认素材路径、范围关键词、时间点标记和原片可延展性。不要把测试 XML 导入工作库。
 - Resolve 采用 [Final Cut Pro 7 XML](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Basics/Basics.html)，依据 [Resolve 20 手册的 XML 套底说明](https://documents.blackmagicdesign.com/UserManuals/DaVinci_Resolve_20_Reference_Manual.pdf#page=155)。本机未检测到 Resolve，未做应用内导入。请在新建的空项目中设定 25 fps，导入时间线 F102.xml，选择从原路径导入素材。遇同名片先按完整路径逐一核对。媒体池可按素材.csv 手工匹配字段，范围、标记和标签以 CSV 为准，不能保证直接映射。项目级 XML 不含剪辑序列。
 - 25 fps 样张应为 Jack 第 25–124 帧、Mark 第 100–149 帧、Mark 第 50–124 帧，帧号从零起。检查切点 100、150 和总长 225 帧（9 秒）。Jack 源首帧从 1 小时起。29.97 样张独立导入另一空项目，应为 60 帧（2.002 秒）。测试轨道是双声道 AAC 静音，不能据此确认可听声音、口型同步或实片色彩。
 
-## 可选 AI
+## 可选的百炼服务
 
-无需密钥可完成全部手动流程。选择一段创作稿文字、填写镜头描述或打开拍摄记录后，从对应的 AI 按钮进入「服务设置」。填写含 /v1 的 HTTPS 服务地址、账户可用的文本模型和图片模型名称，以及密钥。默认服务地址为 https://api.openai.com/v1，未内置密钥、模型名称或价格。模型名请按服务商当前支持范围填写。
+正式模式按 ⌘, 核对地域和业务空间，在本机导入单一有效凭证，或绑定已导入的待绑定项。凭证使用本机非同步钥匙串，不复用旧服务账户。旧凭证和文件不会自动清理。产品启动不扫描本地明文，也不发起付费请求。隔离试用默认不使用正式凭证。
 
-- 文本使用 [Responses](https://developers.openai.com/api/docs/guides/text) 和 [JSON 对象模式](https://developers.openai.com/api/docs/guides/structured-outputs)，图片使用 [Images Generations](https://developers.openai.com/api/reference/resources/images/methods/generate)，要求模型支持 low / high 及 Base64 PNG 返回。按地址在 macOS 钥匙串保存或移除密钥。地址与模型名保存在本机偏好设置中。
-- 确认发送前核对每一行并去除私人资料。只发送展示的任务文本与指令，不读取微信、不上传图片、原片或整个库。匹配只选本地候选的 ID 和必要描述，建议需再确认。原稿和旧图保留。记录分行请求，失败项可单独重试。超时或取消无法保证服务端未计费。
-- 验收采用内存模拟响应，没有使用真实密钥或进行付费调用。网络服务、钥匙串跨重签名访问、真实 Sony 4K 10-bit 4:2:2、ARW、S-Log3 监看、真实移动盘性能、实体打印和 Resolve 导入仍待验证。
+文字和视觉采用百炼兼容的 Chat Completions，北京默认空间生图走原生 DashScope 接口，其他配置走 Images Generations。先核对模型、脱敏文字、勾选的资料及图片用途。图片使用去除定位的 JPEG 副本。确认发送或连接测试可能计费。未核验的地域、模型和账户权限以用户主动在应用中发起的实际测试为准。不会读取微信、自动发送通告或上传原片。
+
+日常回归使用离线夹具。在线调用、移动盘性能、实体打印和剪辑软件内实测需要在目标环境单独核对。

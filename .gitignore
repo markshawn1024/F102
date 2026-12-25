@@ -8,3 +8,10 @@ artifacts/*
 !artifacts/Samples/
 artifacts/Samples/*
 !artifacts/Samples/B/
+
+# Local credentials
+[Aa][Pp][Ii] [Kk][Ee][Yy].txt
+
+# Machine-specific acceptance records. Portable results live in docs/.
+/Batch1-progress.md
+/Batch1-Test.zh-CN.md

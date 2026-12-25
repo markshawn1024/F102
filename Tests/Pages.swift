@@ -3,8 +3,19 @@ import XCTest
 
 @testable import F102
 
-let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let originalFixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("artifacts/Samples")
+let fixtures: URL = {
+    let root =
+        ProcessInfo.processInfo.environment["F102_SAMPLES"].map { URL(fileURLWithPath: $0) }
+        ?? Paths.base.appendingPathComponent("Samples")
+    try! FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    if !FileManager.default.fileExists(atPath: root.appendingPathComponent("B").path) {
+        try! FileManager.default.copyItem(
+            at: originalFixtures.appendingPathComponent("B"), to: root.appendingPathComponent("B"))
+    }
+    return root
+}()
 final class Pages: XCTestCase {
     @MainActor func testBrokenFileAndRetry() throws {
         let s = Studio(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
