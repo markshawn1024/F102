@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor class Delegate: NSObject, NSApplicationDelegate {
     let studio = Studio(background: true)
-    let library = Library()
+    let library = Library(deferred: true)
     override init() {
         super.init()
         studio.checkOutput = { [weak library] url in try library?.safeDestination(url) }
@@ -24,6 +24,15 @@ struct Application: App {
             .commands {
                 CommandGroup(replacing: .appSettings) {
                     Button("设置…") { delegate.studio.settings = true }.keyboardShortcut(",")
+                }
+                CommandGroup(replacing: .undoRedo) {
+                    Button("撤销") { delegate.studio.dispatchUndo(false) }.keyboardShortcut("z")
+                    Button("重做") { delegate.studio.dispatchUndo(true) }.keyboardShortcut(
+                        "z", modifiers: [.command, .shift])
+                }
+                CommandGroup(after: .sidebar) {
+                    Button("显示或隐藏检查器") { delegate.studio.showInspector.toggle() }
+                        .keyboardShortcut("i", modifiers: [.command, .option])
                 }
                 CommandGroup(replacing: .saveItem) {
                     Button("保存") {
@@ -59,22 +68,40 @@ struct Root: View {
                     MediaBrowser(lib: library)
                 } else if studio.locked {
                     Button("重新读取资料库") { studio.loadInBackground() }
+                } else if studio.book.tab == .production {
+                    if studio.book.prefs.scope == "*" {
+                        ProductionProjects()
+                    } else {
+                        ProductionDesk(owner: studio.book.scopeID).id(studio.book.prefs.scope)
+                    }
                 } else if let i = studio.book.current {
                     let d = studio.book.drafts[i]
-                    DraftView(draft: studio.binding(d)).id(d.id)
+                    let draft = studio.binding(d)
+                    Group {
+                        switch d.kind {
+                        case .text: Writing(draft: draft)
+                        case .shots: Board(draft: draft)
+                        case .plan: DayView(draft: draft)
+                        case .call:
+                            VStack(spacing: 0) {
+                                WorkHeader(title: d.label) {
+                                    DraftOutput(draft: d)
+                                    InspectorButton()
+                                }
+                                CallSheet(draft: draft)
+                            }
+                        }
+                    }.id(d.id)
                 } else {
                     ContentUnavailableView {
                         Label(studio.book.tab.rawValue, systemImage: studio.book.tab.symbol)
                     } description: {
                         Text(studio.book.tab == .day ? "从一张空白通告开始，或安排今天的镜头。" : "新建一份草稿，随时继续。")
                     } actions: {
-                        createButtons.buttonStyle(.borderedProminent)
+                        NewEntry().buttonStyle(.borderedProminent)
                     }
                 }
-            }.navigationTitle(studio.book.tab.rawValue)
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) { createButtons.disabled(studio.locked) }
-                }
+            }.navigationTitle(LocalSettings.isolated ? "F102  ·  隔离工作区" : "F102")
         }
         .overlay(alignment: .bottomTrailing) {
             if let url = studio.savedOutput {
@@ -86,8 +113,11 @@ struct Root: View {
                 }.padding(9).background(.regularMaterial).padding()
             }
         }
+        .onChange(of: studio.locked, initial: true) { _, locked in
+            if !locked { library.openIndex(studio.root) }
+        }
         .sheet(isPresented: $studio.settings) { ServiceSettings() }
-        .sheet(item: $creating) { NewDraft(kind: $0, owner: studio.book.scopeID) }
+        .sheet(item: $studio.creating) { NewDraft(kind: $0, owner: studio.book.scopeID) }
         .alert(
             "F102", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })
         ) {
@@ -96,87 +126,58 @@ struct Root: View {
             Text(studio.error ?? "")
         }
     }
-    @State var creating: Kind?
-    @ViewBuilder var createButtons: some View {
-        if !studio.trail.isEmpty && studio.book.tab != .media {
-            Button("返回", systemImage: "arrow.backward") {
-                if let (d, i) = studio.trail.popLast() { studio.jump(d, i, remember: false) }
-            }
-        }
+}
+struct NewEntry: View {
+    @EnvironmentObject var studio: Studio
+    var body: some View {
         switch studio.book.tab {
-        case .media:
-            Button("打开素材文件夹", systemImage: "folder.badge.plus") { library.selectFolder() }.disabled(
-                library.locked)
-        case .writing: Button("新建创作稿", systemImage: "plus") { creating = .text }
-        case .board: Button("新建分镜", systemImage: "plus") { creating = .shots }
+        case .media, .production: EmptyView()
+        case .writing: Button("新建创作稿", systemImage: "plus") { studio.creating = .text }
+        case .board: Button("新建分镜", systemImage: "plus") { studio.creating = .shots }
         case .day:
-            Menu("新建拍摄日", systemImage: "calendar.badge.plus") {
-                Button("直接新建空白通告") { creating = .call }
+            Menu("新建拍摄日", systemImage: "plus") {
+                Button("新建拍摄计划") { studio.creating = .plan }
+                Button("直接新建空白通告") { studio.creating = .call }
             } primaryAction: {
-                creating = .plan
+                studio.creating = .plan
             }
         }
     }
 }
-struct DraftView: View {
+struct ProductionProjects: View {
     @EnvironmentObject var studio: Studio
-    @Binding var draft: Draft
-    var layouts: [Layout] {
-        switch draft.kind {
-        case .call: [.call]
-        case .plan: draft.state.secondary ? [.call] : [.day]
-        case .text: [.writing]
-        case .shots: [.sheet, .cards]
+    var book: Book { studio.book }
+    var body: some View {
+        VStack(spacing: 0) {
+            WorkHeader(title: "制片统筹") {
+                Text("选择项目后排期，所有改动只作用于所选范围").font(.callout).foregroundStyle(.secondary)
+            }
+            List {
+                ForEach(book.prefs.projects.filter { !$0.archived }) { project in
+                    section(project.id)
+                }
+                section(nil)
+            }.listStyle(.inset)
         }
     }
-    var body: some View {
-        VStack(spacing: 14) {
+    func section(_ owner: UUID?) -> some View {
+        let days = book.days(owner)
+        let pending = book.blocks(owner, day: nil)
+        return Section {
             HStack {
-                if draft.kind != .call {
-                    TextField(draft.kind.rawValue + "标题", text: $draft.title).font(.title2.bold()).frame(
-                        minHeight: 34
-                    ).help(draft.label)
-                        .textFieldStyle(
-                            .plain)
-                } else {
-                    Text(draft.currentNotice?.content.title ?? draft.label).font(.title2.bold())
-                    Spacer()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(book.name(owner)).font(.headline)
+                    Text("\(book.boards(owner).count) 份制作用稿　\(days.count) 个拍摄日　\(pending.count) 条待排")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-                Text(studio.book.name(draft.owner)).foregroundStyle(.secondary).lineLimit(1).frame(
-                    maxWidth: 110)
-                if draft.kind == .plan { TextField("拍摄日期", text: $draft.date).frame(width: 128) }
-                Menu("导出 PDF") {
-                    ForEach(layouts, id: \.self) { layout in
-                        Button(layout.rawValue + " · A4") {
-                            Paper(layout == .call ? draft.editableNotice.printable() : draft, studio, layout)
-                                .output()
-                        }
-                    }
-                    if draft.kind == .shots {
-                        Button("分镜表 · 按当前列导出") {
-                            let p = Paper(draft, studio, .sheet)
-                            p.selectedColumns = draft.state.layout.columns
-                            p.output()
-                        }
-                    }
-                    ForEach(layouts, id: \.self) { layout in
-                        Button("打印" + layout.rawValue) {
-                            Paper(layout == .call ? draft.editableNotice.printable() : draft, studio, layout)
-                                .output(printing: true)
-                        }
-                    }
-                }.fixedSize().disabled(
-                    draft.kind == .plan && draft.state.secondary && draft.currentNotice == nil)
-            }
-            Divider()
-            switch draft.kind {
-            case .call: CallSheet(draft: $draft)
-            case .plan: DayView(draft: $draft)
-            case .text: Writing(draft: $draft)
-            case .shots: Board(draft: $draft)
-
-            }
-        }.padding(14)
+                Spacer()
+                ForEach(ProductionView.allCases, id: \.self) { mode in
+                    Button(mode.rawValue) { studio.openProduction(owner, view: mode) }.buttonStyle(.bordered)
+                }
+            }.padding(.vertical, 12)
+        } header: {
+            Text(owner.map { "项目 · " + String($0.uuidString.prefix(6)) } ?? "独立制作")
+        }
     }
 }
 extension Kind: Identifiable { var id: String { rawValue } }
@@ -187,15 +188,23 @@ struct NewDraft: View {
     @State var owner: UUID?
     @State var title = ""
     @State var template = "空白"
+    @State var date = ""
+    @State var start = ""
+    @State var unit = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("新建" + (kind == .plan ? "拍摄日" : kind.rawValue)).font(.title2.bold())
+            SheetHeading(title: "新建" + (kind == .plan ? "拍摄日" : kind.rawValue))
             TextField("标题（可选）", text: $title)
             Picker("归属", selection: $owner) {
                 Text("未归组").tag(UUID?.none)
                 ForEach(studio.book.prefs.projects.filter { !$0.archived }) { p in
                     Text(p.name).tag(Optional(p.id))
                 }
+            }
+            if kind == .plan {
+                TextField("拍摄日期 · 2027-01-12", text: $date)
+                TextField("开工时间 · 08:30", text: $start)
+                TextField("组名（可选）", text: $unit)
             }
             if kind == .text {
                 Picker("模板", selection: $template) { ForEach(Templates.names, id: \.self) { Text($0).tag($0) } }
@@ -208,6 +217,11 @@ struct NewDraft: View {
                     studio.book.create(
                         kind, owner: owner, title: title, items: kind == .text ? Templates.blocks(template) : []
                     )
+                    if kind == .plan {
+                        studio.book.drafts[0].date = date
+                        studio.book.drafts[0].state.startTime = start
+                        studio.book.drafts[0].state.unit = unit
+                    }
                     if template == "Moodboard" { studio.book.drafts[0].state.secondary = true }
                     dismiss()
                 }.keyboardShortcut(.defaultAction)

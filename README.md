@@ -2,11 +2,15 @@
 
 F102 是一款面向人物纪录片制作的原生 Mac 应用，支持创作、分镜、拍摄安排、素材筛选与剪辑交接。
 
-Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27.3、Swift 6.4.4。采用本机临时签名，未公证或发布。工程和界面为原生 SwiftUI 与 AppKit。Batch 1 与旧版共用应用标识，同一时间请只打开一个版本。默认使用 Batch 1。
+Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27.3、Swift 6.4.4。采用本机临时签名，未公证或发布。工程和界面为原生 SwiftUI 与 AppKit。Batch 2 与旧版共用应用标识，同一时间请只打开一个版本。
 
-## 直接试用
+## Batch 2 · 制片统筹
 
-如果已有交付包，双击包内的 F102.app。用源码构建时，在项目根目录运行 `scripts/package-batch1.sh`，然后打开命令输出目录中的 F102.app。应用和本机验收资料不会上传到仓库。请阅读[试用说明](Batch1-Trial.zh-CN.md)和[回归测试报告](docs/Batch1-Regression.zh-CN.md)。
+请先用交付目录中的 **隔离试用.command** 打开《数字人下班以后》。直接打开 F102.app 会进入正式库，旧格式须先确认备份升级。查看[中文试用说明](Batch2-Trial.zh-CN.md)与[验收报告](docs/Batch2-Regression.zh-CN.md)。Batch 1 的报告仅适用于旧版本。
+
+从工程根目录执行 `scripts/batch-test.sh batch2-final`，再执行 `scripts/package-batch2.sh` 构建本机 Release。记录两者输出的目录，用 `scripts/collect-batch2.sh artifacts/Batch2/时间戳 测试目录` 生成试用副本、样张和验收记录。可在最后加上本次交付的「界面对照」目录，复用基线进行同尺寸对照。应用和本机验收资料不上传仓库。
+
+统筹可在项目或未归组范围内打开。从顺场、分景或分镜选取整场与镜头，排到待排区或指定日。拖动换日保留原执行，选择补拍新增执行，通告需单独核对。
 
 1. 从创作区写采访稿、排 Moodboard 或在任一模块新建独立稿件。选区创建镜头会保留来源快照。
 2. 在分镜表点选景别和技术参数，故事板共用同一批镜头。拖动镜号、画面或行内空白处排序。按住 ⌘ 多选或 ⇧ 连选后可整组拖动。自动镜号随顺序更新，手动镜号保留。多选后可以加入指定拍摄日，支持重复排拍。分镜顺序与拍摄顺序相互独立。
@@ -27,7 +31,7 @@ Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27
 
 ## 数据与开发
 
-正式目录为 `~/Library/Application Support/F102`。drafts.json 存稿件和引用，Images 存参考图，index.sqlite 存素材索引与人工整理。先退出所有版本并备份整个目录。旧版用户点「备份并打开」后才转换稿件，原 JSON 及图片保存在同目录 Backups 下。需要回退时先另存当前目录，再从同一备份恢复原 JSON 和缺图，保留新图及素材库。已升级的稿件请勿用旧版本编辑。
+正式目录为 `~/Library/Application Support/F102`。drafts.json 存稿件和引用，Images 存参考图，index.sqlite 存素材索引与人工整理。先退出所有版本并备份整个目录。旧版用户点「备份并打开」后才转换稿件，原 JSON 及图片保存在同目录 Backups 下。需要回退时先另存当前目录，再从同一备份恢复原 JSON 和配套 Images，保留新版本库的完整副本及素材索引。已升级的稿件请勿用旧版本编辑。
 
 使用 [F102.xcodeproj](F102.xcodeproj) 的共享方案 F102。Xcode 派生产品和预览默认用临时开发目录，指定 F102_HOME 时使用隔离设置与测试凭证。XCTest 的工作库和输出分别隔离。仓库保留[历史任务书](F102-Codex-macOS-Full.zh-CN.md)和合成测试素材。缺测试片时可用带 libx264 的 ffmpeg 执行 scripts/fixtures.sh 生成。正常回归直接使用已有测试片。
 
@@ -35,12 +39,12 @@ Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27
 scripts/batch-test.sh local
 run="$(ls -td .build/batch/local.*/ | head -1)"
 scripts/validate.sh "$run/Samples/C"
-scripts/package-batch1.sh --verify-only
+scripts/package-batch2.sh --verify-only
 ```
 
-测试产物在独立目录的 Samples 下，其中 A 为分页样张、B 为测试素材副本、C 为 XML 与 CSV。Documentary 是试拍输出，Trial 是合成库，Windows 是窗口渲染。保留所需证据后可清理已完成的测试目录。请保留版本管理中的 `artifacts/Samples/B` 原始测试素材。
+测试产物在独立目录的 Samples 下，其中 A 为分页样张、B 为测试素材副本、C 为 XML 与 CSV。Documentary 是试拍输出，Trial 是旧版合成样例。Batch2Trial 是新试拍库，Batch2Print 是初始印刷样张，Batch2Windows 是统筹和其他主要页面，ReleaseChecks 是旧库提示和第二天两版通告。保留所需证据后可清理已完成的测试目录。请保留版本管理中的 `artifacts/Samples/B` 原始测试素材。
 
-日常核验用 `--verify-only`，完成 Release 编译、验签和资源检查后不保留额外应用。正式交付时运行 `scripts/package-batch1.sh`，在新的时间戳目录生成一份签名应用。两种模式都清理本次临时构建目录。新版本验收后再归档旧应用，保留原报告与样张。重签名可能触发系统钥匙串重新授权。
+日常核验用 `--verify-only`，完成 Release 编译、验签和资源检查后不保留额外应用。正式交付时运行 `scripts/package-batch2.sh`，在新的时间戳目录生成一份签名应用。两种模式都清理本次临时构建目录。新版本验收后再归档旧应用，保留原报告与样张。重签名可能触发系统钥匙串重新授权。
 
 ## 交接复核
 

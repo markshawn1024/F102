@@ -7,6 +7,10 @@ enum LocalSettings {
         Paths.isTest || Paths.isolatedBuild || ProcessInfo.processInfo.environment["F102_HOME"] != nil
     static let defaults: UserDefaults = {
         if !isolated { return .standard }
+        if !Paths.isTest, CommandLine.arguments.contains("--isolated-trial") {
+            let key = Paths.base.standardizedFileURL.path.utf8.reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
+            return UserDefaults(suiteName: "studio.markshawn.F102.trial." + String(key))!
+        }
         return UserDefaults(suiteName: "studio.markshawn.F102.tests." + UUID().uuidString)!
     }()
 }
@@ -158,6 +162,12 @@ enum Vault {
 @main enum Launcher {
     @MainActor static func main() {
         let args = CommandLine.arguments
+        if args.contains("--isolated-trial") {
+            guard let demo = ProcessInfo.processInfo.environment["F102_HOME"], demo.hasPrefix("/"),
+                FileManager.default.fileExists(
+                    atPath: URL(fileURLWithPath: demo).appendingPathComponent("drafts.json").path)
+            else { return }
+        }
         if args.count > 1 && ["--import-bailian", "--verify-bailian"].contains(args[1]) {
             guard !LocalSettings.isolated else {
                 print("ISOLATED")
@@ -210,11 +220,15 @@ struct ServiceSettings: View {
     var body: some View {
         VStack {
             HStack {
-                Text("阿里云百炼").font(.title2.bold())
+                SheetHeading(title: "设置 · 阿里云百炼")
                 Spacer()
-                Button("完成") { dismiss() }
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Form {
+                if LocalSettings.isolated {
+                    Label("隔离模式 · 模拟建议仅在本地运行，不读取正式钥匙串。", systemImage: "lock.shield")
+                        .foregroundStyle(.secondary)
+                }
                 Section("本机配置 · 只使用百炼官方地址") {
                     Picker("地域", selection: $service.region) {
                         Text("待核对").tag("")
@@ -283,7 +297,7 @@ struct ServiceSettings: View {
                     }
                 }
             }.formStyle(.grouped)
-        }.padding().frame(width: 600, height: 494)
+        }.padding(16).frame(width: 620, height: 536)
             .onAppear { refresh() }.onChange(of: service.account) { _, _ in
                 token = ""
                 refresh()

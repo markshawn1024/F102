@@ -8,12 +8,12 @@ struct ResourcePicker: View {
     var single = false
     @State var query = ""
     @State var show = false
-    var resources: [Resource] { studio.book.project(owner)?.resources.filter { $0.kind == kind } ?? [] }
+    var resources: [Resource] { studio.book.resources(owner).filter { $0.kind == kind } }
     var body: some View {
         Button(
             ids.isEmpty
                 ? "选择" + kind : resources.filter { ids.contains($0.id) }.map(\.name).joined(separator: "、")
-        ) { show = true }.disabled(owner == nil).lineLimit(1)
+        ) { show = true }.lineLimit(1)
             .popover(isPresented: $show) {
                 VStack {
                     TextField("搜索或新建" + kind, text: $query)
@@ -25,6 +25,13 @@ struct ResourcePicker: View {
                             if let i = studio.book.prefs.projects.firstIndex(where: { $0.id == owner }) {
                                 let r = Resource(kind: kind, name: query)
                                 studio.book.prefs.projects[i].resources.append(r)
+                                pick(r.id)
+                                query = ""
+                            } else if owner == nil {
+                                var p = studio.book.production(nil)
+                                let r = Resource(kind: kind, name: query)
+                                p.localResources = (p.localResources ?? []) + [r]
+                                studio.book.setProduction(p)
                                 pick(r.id)
                                 query = ""
                             }
@@ -61,16 +68,24 @@ struct Board: View {
     @State var existing: UUID?
     @State var camera = ""
     @State var filter = ""
+    @State var crossScene: Draft?
+    @State private var allocationReview: DayReview?
+    @State private var insertionAfter: UUID?
+    @State var repeatShoot = false
+    @State private var mouseListener: Any?
+    @State var omitConfirm = false
     @State var fields = false
     @State var columns = false
     @State var analysis = false
     @State var task: RequestPlan?
     var rows: [Item] {
-        draft.items.filter { item in
+        let plans = filter == "未排期" || filter == "已排期" ? days : []
+        let scheduled = Set(plans.flatMap(\.items).filter { $0.info.status != "取消" }.compactMap(\.source))
+        return draft.items.filter { item in
             if filter == "待生成画面" { return item.hasDescription && item.image.isEmpty }
             if filter == "有多个版本" { return item.versions.count > 1 }
             if filter == "未排期" || filter == "已排期" {
-                return studio.book.uses(item.id).isEmpty == (filter == "未排期")
+                return !scheduled.contains(item.id) == (filter == "未排期")
             }
             return filter.isEmpty || item["优先级"] == filter || Vocabulary.tags(item["类型"]).contains(filter)
                 || item.info.scene?.uuidString == filter
@@ -82,77 +97,72 @@ struct Board: View {
     }
     var active: [Item] { visible.filter { picked.contains($0.id) } }
     var project: Project? { studio.book.project(draft.owner) }
-    var days: [Draft] { studio.book.group(.plan, draft.owner) }
+    var days: [Draft] { studio.book.days(draft.owner) }
     var body: some View {
         let labels = ShotLabels(draft)
-        VStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                actions.fixedSize(horizontal: true, vertical: false)
-                ScrollView(.horizontal) { actions }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Group {
-                if !active.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        selectionActions.fixedSize(horizontal: true, vertical: false)
-                        ScrollView(.horizontal) { selectionActions }
-                    }
-                } else {
-                    Text("拖动镜号、画面或空白处排序 · ⇧ 连选 · ⌘ 多选").font(.caption).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            WorkHeader(title: draft.label) { actions }
+            WorkSplit(show: studio.showInspector) {
+                VStack(spacing: 0) {
+                    selectionActions
+                    Divider()
+                    shotTable(labels)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 26)
-            ScrollViewReader { proxy in
-                ScrollView(draft.state.secondary ? .vertical : [.horizontal, .vertical]) {
-                    LazyVStack(alignment: .leading, spacing: 7) {
-                        if !draft.state.secondary {
-                            HStack(spacing: 8) {
-                                ForEach(draft.state.layout.columns, id: \.self) { key in
-                                    Text(key).frame(width: width(key), alignment: .leading)
-                                }
-                            }.font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 10)
-                        }
-                        ForEach(draft.state.scenes) { s in
-                            sceneHeader(s)
-                            if !s.collapsed { section(s.id, labels: labels) }
-                        }
-                        if !draft.state.scenes.isEmpty {
-                            Text("独立镜头").font(.headline).padding(.vertical, 5)
-                                .frame(maxWidth: .infinity, alignment: .leading).shotRegion(.header(nil))
-                        }
-                        section(nil, labels: labels)
-                        if rows.isEmpty { Text("新建镜头或拖入图片，每张图创建一镜").foregroundStyle(.secondary).padding() }
-                    }.padding(5).background(ShotScrollProbe(viewport: viewport).frame(width: 0, height: 0))
-                }
-                .modifier(
-                    ShotReorderGesture(
-                        viewport: viewport, cards: draft.state.secondary, selection: Set(active.map(\.id)),
-                        move: reorder)
-                )
-                .onAppear {
-                    if let id = draft.state.focus, visible.contains(where: { $0.id == id }) {
-                        picked = [id]
-                        proxy.scrollTo(id)
-                    }
-                }
-                .onChange(of: draft.state.focus) { _, id in
-                    if let id, !picked.contains(id) { picked = [id] }
-                    if id == nil { picked = [] }
-                }
-                .onChange(of: reveal) { _, id in
-                    if let id { proxy.scrollTo(id) }
-                    reveal = nil
-                }
-                .onChange(of: draft.state.secondary) { _, _ in
-                    if let id = draft.state.focus, picked.contains(id) { proxy.scrollTo(id) }
-                }
-                .dropDestination(for: URL.self) { urls, _ in
-                    append(urls)
-                    return true
-                }
+            } inspector: {
+                shotInspector
             }
         }
+        .onAppear {
+            filter = draft.state.boardFilter ?? ""
+            let port = viewport
+            if mouseListener == nil {
+                mouseListener = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+                    [weak port] event in
+                    if event.window === port?.probe?.window { port?.clickFlags = event.modifierFlags }
+                    return event
+                }
+            }
+        }.onDisappear {
+            if let listener = mouseListener {
+                NSEvent.removeMonitor(listener)
+                mouseListener = nil
+            }
+        }
+        .onChange(of: draft.state.scenes.map(\.id)) { old, new in
+            if let id = UUID(uuidString: filter), old.contains(id), !new.contains(id) { filter = "" }
+        }
+        .onChange(of: filter) { _, v in
+            if let i = studio.book.current, studio.book.drafts[i].id == draft.id {
+                studio.book.drafts[i].state.boardFilter = v
+            }
+        }
+        .confirmationDialog(
+            "跨场会改变叙事归属，排拍顺序不变，跨场组条将按场拆分并核对工时。锁号和历史通告保留。",
+            isPresented: Binding(get: { crossScene != nil }, set: { if !$0 { crossScene = nil } }),
+            titleVisibility: .visible, presenting: crossScene
+        ) { next in
+            Button("确认移到其他场次") { commitMove(next) }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "保留原编号、计划与历史通告。请在排期板核对受影响的未来安排。", isPresented: $omitConfirm, titleVisibility: .visible
+        ) {
+            Button(active.allSatisfy { $0.info.omitted == true } ? "恢复镜头" : "标记已删减") {
+                let omit = !active.allSatisfy { $0.info.omitted == true }
+                var value = draft
+                for i in value.items.indices where picked.contains(value.items[i].id) {
+                    value.items[i].info.omitted = omit
+                }
+                studio.checkpoint()
+                draft = value
+            }
+            Button("取消", role: .cancel) {}
+        }
         .onChange(of: visible.map(\.id)) { _, ids in picked.formIntersection(ids) }
-        .sheet(item: $sceneEdit) { s in SceneForm(scene: s, draft: $draft) }
+        .sheet(item: $sceneEdit, onDismiss: { insertionAfter = nil }) { s in
+            SceneForm(scene: s, draft: $draft, after: insertionAfter)
+        }
+        .sheet(item: $allocationReview) { review in DayReviewSheet(review: review) }
         .sheet(isPresented: $scheduling) { schedulePanel }
         .sheet(isPresented: $fields) { ParameterEditor(draft: $draft, ids: picked) }
         .sheet(isPresented: $columns) { LayoutEditor(layout: $draft.state.layout) }
@@ -171,21 +181,81 @@ struct Board: View {
             Button("取消", role: .cancel) {}
         }
     }
+    func shotTable(_ labels: ShotLabels) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(draft.state.secondary ? .vertical : [.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if !draft.state.secondary {
+                        HStack(spacing: 8) {
+                            ForEach(draft.state.layout.columns, id: \.self) { key in
+                                Text(key).frame(width: width(key), alignment: .leading)
+                            }
+                        }.font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 10)
+                    }
+                    ForEach(draft.state.scenes) { s in
+                        sceneHeader(s)
+                        if !s.collapsed { section(s.id, labels: labels) }
+                    }
+                    if !draft.state.scenes.isEmpty {
+                        Text("独立镜头").font(.headline).padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading).shotRegion(.header(nil))
+                    }
+                    section(nil, labels: labels)
+                    if rows.isEmpty { Text("新建镜头或拖入图片，每张图创建一镜").foregroundStyle(.secondary).padding() }
+                }.padding(5).background(ShotScrollProbe(viewport: viewport).frame(width: 0, height: 0))
+            }
+            .modifier(
+                ShotReorderGesture(
+                    viewport: viewport, cards: draft.state.secondary, selection: Set(active.map(\.id)),
+                    move: reorder)
+            )
+            .onAppear {
+                if let id = draft.state.focus, visible.contains(where: { $0.id == id }) {
+                    picked = [id]
+                    proxy.scrollTo(id)
+                }
+            }
+            .onChange(of: draft.state.focus) { _, id in
+                if let id, !picked.contains(id) { picked = [id] }
+                if id == nil { picked = [] }
+            }
+            .onChange(of: reveal) { _, id in
+                if let id { proxy.scrollTo(id) }
+                reveal = nil
+            }
+            .onChange(of: draft.state.secondary) { _, _ in
+                if let id = draft.state.focus, picked.contains(id) { proxy.scrollTo(id) }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                append(urls)
+                return true
+            }
+        }
+    }
     var actions: some View {
-        HStack {
+        HStack(spacing: 8) {
+            DraftTitleButton(draft: $draft)
             Picker("视图", selection: $draft.state.secondary) {
                 Text("分镜表").tag(false)
                 Text("故事板").tag(true)
             }.labelsHidden().pickerStyle(.segmented).frame(width: 160)
             Menu("新建镜头") {
+                Button("新建场次") { sceneEdit = SequenceScene() }
                 Button("新建空白镜头") { add(nil) }
                 Button("继承上一镜参数") { add((active.last ?? draft.items.last)?.duplicate(true)) }
                 Button("复制镜头") { duplicate() }.keyboardShortcut("d").disabled(active.isEmpty)
                 Button("从图片新建") { append(chooseImages()) }
             } primaryAction: {
                 add(nil)
-            }
-            Button("新建场次") { sceneEdit = SequenceScene() }
+            }.fixedSize()
+            ScopeButton(owner: draft.owner)
+            ai.labelStyle(.iconOnly).menuStyle(.borderlessButton).help("AI 分镜")
+            DraftOutput(draft: draft)
+            InspectorButton()
+        }
+    }
+    var selectionActions: some View {
+        HStack(spacing: 10) {
             Menu(filter.isEmpty ? "筛选" : "已筛选") {
                 Button("全部") { filter = "" }
                 Button("待生成画面") { filter = "待生成画面" }
@@ -204,8 +274,19 @@ struct Board: View {
                 }.buttonStyle(.borderless).help("清除筛选")
             }
             Menu("更多") {
+                Button("新建场次") { sceneEdit = SequenceScene() }
+                Button("稿件信息与镜头统计") { analysis = true }
+                Menu("移到场次") {
+                    Button("移出场次") { assign(nil) }
+                    ForEach(draft.state.scenes) { s in Button(s.name) { assign(s.id) } }
+                }.disabled(active.isEmpty)
+                Button("加入拍摄计划…") { scheduling = true }.disabled(active.isEmpty)
+                Button("删减或恢复镜头…") { omitConfirm = true }.disabled(active.isEmpty)
+                Button("删除镜头…", role: .destructive) { deletion = true }
+                    .disabled(active.isEmpty || draft.state.numberLocked == true)
+                Divider()
                 Button("列与视图") { columns = true }
-                Button("镜头分布") { analysis = true }
+
                 Button("全选当前范围") { picked = Set(visible.map(\.id)) }
                 Button("清除选择") {
                     picked = []
@@ -213,87 +294,117 @@ struct Board: View {
                 }
                 Button("批量修改与参数预设") { fields = true }.disabled(active.isEmpty)
             }.fixedSize()
-            Spacer()
-            if !draft.items.isEmpty {
-                let filled = draft.items.filter(\.hasDescription)
-                Text("画面 \(filled.filter { !$0.image.isEmpty }.count)/\(filled.count)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .help("有文字描述的镜头中，已采用画面的数量")
-            }
-        }.controlSize(.regular)
-    }
-    var selectionActions: some View {
-        HStack {
-            Text("已选 \(active.count) 镜").foregroundStyle(.secondary)
-            ai
-            Button("参数与预设") { fields = true }
-            Menu("移到场次") {
-                Button("移出场次") { assign(nil) }
-                ForEach(draft.state.scenes) { s in Button(s.name) { assign(s.id) } }
-            }.fixedSize()
-            Button("加入拍摄计划") { scheduling = true }.buttonStyle(.borderedProminent)
-            Button("删除", systemImage: "trash") { deletion = true }.labelStyle(.iconOnly)
-            Spacer()
-        }.controlSize(.small)
+            let described = draft.items.filter(\.hasDescription)
+            Text(
+                active.isEmpty
+                    ? "\(rows.count) 镜  ·  画面 \(described.filter { !$0.image.isEmpty }.count)/\(described.count)"
+                    : "已选 \(active.count) 镜"
+            )
+            .font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+            Button("加入排期板") { sendToBoard(nil) }.disabled(active.isEmpty).buttonStyle(.borderedProminent)
+            Button("安排至…") { scheduling = true }.disabled(active.isEmpty)
+        }.padding(.horizontal, 12).frame(height: 39).controlSize(.small)
     }
     func sceneHeader(_ s: SequenceScene) -> some View {
         HStack {
             Button(s.collapsed ? "展开" : "折叠", systemImage: s.collapsed ? "chevron.right" : "chevron.down") {
                 if let i = draft.state.scenes.firstIndex(of: s) { draft.state.scenes[i].collapsed.toggle() }
             }.labelStyle(.iconOnly)
-            Text(
-                ["第 " + draft.sceneNumber(s.id) + " 场", s.name, s.period, s.interior].filter { !$0.isEmpty }
-                    .joined(separator: " · ")
-            ).font(.headline).lineLimit(1)
-            Button("编辑") { sceneEdit = s }
-            Button("插入镜头") { add(Item(detail: Details(scene: s.id))) }
-            Button("↑") { shift(s, -1) }
-            Button("↓") { shift(s, 1) }
-        }.padding(.vertical, 5).buttonStyle(.borderless)
-            .frame(maxWidth: .infinity, alignment: .leading).shotRegion(.header(s.id))
+            let label = ["第 " + draft.sceneNumber(s.id) + " 场", s.name, s.interior, s.period].filter {
+                !$0.isEmpty
+            }.joined(separator: " · ")
+            Text(label).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1).help(label)
+            if s.omitted == true { Text("已删减").font(.caption).foregroundStyle(.orange) }
+            Spacer(minLength: 8)
+            Button("插入镜头", systemImage: "plus") { add(Item(detail: Details(scene: s.id))) }
+                .labelStyle(.iconOnly).help("在场内插入镜头")
+            Menu {
+                Button("编辑场次…") { sceneEdit = s }
+                Button("在下方插入场次") {
+                    var next = draft
+                    let id = next.insertScene(after: s.id)
+                    insertionAfter = s.id
+                    sceneEdit = next.state.scenes.first { $0.id == id }
+                }
+                Button("上移场次") { shift(s, -1) }
+                Button("下移场次") { shift(s, 1) }
+                Button("查看顺场表") { studio.openProduction(draft.owner, view: .scenes, focus: s.id) }
+            } label: {
+                Label("场次操作", systemImage: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).fixedSize().help("场次操作")
+        }.padding(.vertical, 6).padding(.horizontal, 8).buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.07)).shotRegion(.header(s.id))
     }
     func section(_ id: UUID?, labels: ShotLabels) -> some View {
         let cards = draft.state.secondary
+        let members = rows.filter { $0.info.scene == id }
+        let single = cards && members.count == 1
         return LazyVGrid(
-            columns: cards
+            columns: cards && !single
                 ? [GridItem(.adaptive(minimum: 260), alignment: .top)]
                 : [GridItem(.flexible(), alignment: .leading)],
-            spacing: 7
+            spacing: cards ? 12 : 1
         ) {
-            ForEach(rows.filter { $0.info.scene == id }) { shot in
-                row(shot, cards, labels).id(shot.id)
+            ForEach(members) { shot in
+                row(shot, cards, labels, single: single).id(shot.id)
             }
         }
     }
-    func row(_ shot: Item, _ cards: Bool, _ labels: ShotLabels) -> some View {
+    func row(_ shot: Item, _ cards: Bool, _ labels: ShotLabels, single: Bool) -> some View {
         let layout =
             cards
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
         let keys = cards ? ["镜号", "画面", "描述", "备注"] : draft.state.layout.columns
         return VStack(alignment: .leading, spacing: 5) {
-            layout {
-                ForEach(keys, id: \.self) { key in
-                    cell(key, shot, cards, labels).frame(width: cards ? nil : width(key), alignment: .leading)
+            if single {
+                HStack(alignment: .top, spacing: 16) {
+                    cell("画面", shot, true, labels).frame(maxWidth: 400)
+                    VStack(alignment: .leading, spacing: 10) {
+                        cell("镜号", shot, true, labels)
+                        cell("描述", shot, true, labels).font(.headline)
+                        cell("备注", shot, true, labels)
+                        ForEach(["景别", "焦段", "运镜"], id: \.self) { key in
+                            LabeledContent(key) { cell(key, shot, false, labels) }.font(.callout)
+                        }
+                    }.frame(minWidth: 156, maxWidth: 310)
+                }
+            } else {
+                layout {
+                    ForEach(keys, id: \.self) { key in
+                        cell(key, shot, cards, labels).frame(
+                            width: cards ? nil : width(key), alignment: .leading)
+                    }
+                }
+                if cards {
+                    HStack(spacing: 8) {
+                        ForEach(["景别", "焦段", "运镜"], id: \.self) { key in
+                            cell(key, shot, false, labels)
+                        }
+                    }.font(.caption).controlSize(.small)
+                    Divider()
                 }
             }
-            if cards {
-                HStack(spacing: 8) {
-                    ForEach(["景别", "焦段", "运镜"], id: \.self) { key in
-                        cell(key, shot, false, labels)
-                    }
-                }.font(.caption).controlSize(.small)
-                Divider()
-            }
-            links(shot)
-        }.padding(9).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8).stroke(
-                    picked.contains(shot.id) ? Color.accentColor : .clear, lineWidth: 1.5)
-            }
+            if shot.info.omitted == true { Text("已删减 · 保留编号").font(.caption).foregroundStyle(.orange) }
+        }.padding(.horizontal, 9).padding(.vertical, cards ? 10 : 5)
+            .background(
+                picked.contains(shot.id)
+                    ? Color.accentColor.opacity(0.11) : Color(nsColor: .textBackgroundColor),
+                in: RoundedRectangle(cornerRadius: cards ? 8 : 0)
+            )
+            .overlay(alignment: .leading) { if picked.contains(shot.id) { Color.accentColor.frame(width: 3) } }
+            .overlay(alignment: .bottom) { if !cards { Divider() } }
             .contentShape(Rectangle())
             .shotRegion(.row(shot.id))
             .simultaneousGesture(TapGesture().onEnded { select(shot) })
             .contextMenu {
+                Button("画面与参考") { history = shot }
+                Button("加入排期板") {
+                    picked = [shot.id]
+                    sendToBoard(nil)
+                }
                 Button("选中此镜") {
                     picked = [shot.id]
                     focus(shot.id)
@@ -311,7 +422,7 @@ struct Board: View {
             }
     }
     func width(_ key: String) -> CGFloat {
-        draft.state.layout.widths[key] ?? ["镜号": 65, "画面": 108, "描述": 181, "备注": 120][key] ?? 84
+        draft.state.layout.widths[key] ?? ["镜号": 86, "画面": 92, "描述": 173, "备注": 103][key] ?? 72
     }
     @ViewBuilder func cell(_ key: String, _ shot: Item, _ cards: Bool, _ labels: ShotLabels) -> some View {
         let value = Binding<String>(
@@ -326,7 +437,7 @@ struct Board: View {
         case "镜号":
             HStack {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
-                Text(labels[shot.id]).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+                Text(labels[shot.id]).font(.headline.monospacedDigit()).lineLimit(1).help(labels[shot.id])
                 if cards {
                     if !shot["成片时长"].isEmpty {
                         Text(shot["成片时长"]).font(.caption).foregroundStyle(.secondary)
@@ -340,10 +451,11 @@ struct Board: View {
                     Image(systemName: "exclamationmark.triangle").help("镜号冲突")
                 }
             }.frame(maxWidth: .infinity, minHeight: cards ? 22 : 44, alignment: .leading)
-                .contentShape(Rectangle()).help("拖动排序，松开插入，Esc 取消")
+                .contentShape(Rectangle()).help(labels[shot.id] + " · 拖动排序，松开插入，Esc 取消")
                 .focusable().focused($rowFocus, equals: shot.id).focusEffectDisabled(picked.contains(shot.id))
                 .onKeyPress(.return) {
                     select(shot)
+                    history = shot
                     return .handled
                 }
                 .onMoveCommand { direction in
@@ -377,7 +489,7 @@ struct Board: View {
                         }
                     }.aspectRatio(16.0 / 9.0, contentMode: .fit).contentShape(Rectangle())
                 } else {
-                    Thumb(file: shot.image).frame(height: 64)
+                    Thumb(file: shot.image).frame(height: 50)
                 }
             }.buttonStyle(.plain).help("查看大图、切换版本或手动导入")
                 .accessibilityLabel("第" + labels[shot.id] + "镜画面与历史")
@@ -415,43 +527,6 @@ struct Board: View {
         }
         return []
     }
-    func links(_ shot: Item) -> some View {
-        let uses = studio.book.uses(shot.id)
-        return HStack {
-            if let o = shot.info.origin {
-                Menu("原文") {
-                    Text(o.quote)
-                    if let source = studio.book.group(.text, draft.owner).first(where: { $0.id == o.draft }),
-                        let block = source.items.first(where: { o.blocks.contains($0.id) })
-                    {
-                        Button("定位段落") { studio.jump(o.draft, block.id) }
-                    } else {
-                        Text("原段落已移出或删除，保留原文快照")
-                    }
-                }.fixedSize()
-            }
-            if uses.isEmpty {
-                Text("未排期").foregroundStyle(.secondary)
-            } else {
-                Menu("\(uses[0].0.label) · \(uses.count) 次") {
-                    ForEach(uses, id: \.1.id) { pair in
-                        Button(pair.0.label + " " + pair.1.time + " " + pair.1.info.status) {
-                            studio.jump(pair.0.id, pair.1.id)
-                        }
-                    }
-                }.fixedSize()
-            }
-            Button(shot.versions.count > 1 ? "对比 \(shot.versions.count) 版" : "画面与参考") { history = shot }
-            if shot.hasDescription {
-                Menu("生成", systemImage: "sparkles") {
-                    Button("黑白线稿") { task = RequestPlan.drawing(draft, [shot], studio, detailed: false) }
-                    Button("电影感精绘") { task = RequestPlan.drawing(draft, [shot], studio, detailed: true) }
-                    Button("线稿与精绘对比") { task = RequestPlan.comparison(draft, shot, studio) }
-                }.fixedSize()
-            }
-            if !shot["优先级"].isEmpty { Text(shot["优先级"]).foregroundStyle(Vocabulary.tone(shot["优先级"])) }
-        }.font(.caption).controlSize(.mini).buttonStyle(.borderless).shotRegion(.editor)
-    }
     // A selection is navigation. It must not consume an undo step or discard a pending redo.
     func focus(_ id: UUID?) {
         if let i = studio.book.current, studio.book.drafts[i].id == draft.id, draft.state.focus != id {
@@ -460,7 +535,8 @@ struct Board: View {
     }
     func select(_ item: Item) {
         let shots = visible
-        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        let flags = viewport.clickFlags ?? NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        viewport.clickFlags = nil
         if flags.contains(.shift),
             let i = shots.firstIndex(where: { $0.id == draft.state.focus }),
             let j = shots.firstIndex(where: { $0.id == item.id })
@@ -476,6 +552,11 @@ struct Board: View {
     func reorder(_ ids: Set<UUID>, _ insertion: ShotInsertion, _ source: UUID) {
         guard var next = draft.reordering(ids, to: insertion) else { return }
         next.state.focus = source
+        let oldScenes = Dictionary(uniqueKeysWithValues: draft.items.map { ($0.id, $0.info.scene) })
+        if next.items.contains(where: { ids.contains($0.id) && (oldScenes[$0.id] ?? nil) != $0.info.scene }) {
+            crossScene = next
+            return
+        }
         studio.checkpoint()
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
             draft = next
@@ -493,8 +574,18 @@ struct Board: View {
     func add(_ value: Item?) {
         studio.checkpoint()
         let item = value ?? Item(detail: Details(scene: active.last?.info.scene))
-        draft.items.append(item)
-        draft.orderScenes()
+        var next = draft
+        if draft.state.numberLocked == true,
+            let i = next.items.firstIndex(where: {
+                $0.id == draft.state.focus && $0.info.scene == item.info.scene
+            })
+        {
+            next.items.insert(item, at: i + 1)
+        } else {
+            next.items.append(item)
+        }
+        next.orderScenes()
+        draft = next
         picked = [item.id]
         draft.state.focus = item.id
         if let i = draft.state.scenes.firstIndex(where: { $0.id == item.info.scene && $0.collapsed }) {
@@ -520,10 +611,23 @@ struct Board: View {
             }
         }
     }
+    private func commitMove(_ next: Draft) {
+        let review = DayReview(title: "跨场移镜 · 核对组条工时", original: studio.book, owner: draft.owner) {
+            book, minutes in
+            try book.applyBoardRevision(next, allocations: minutes)
+        }
+        do {
+            let updated = try review.candidate([:])
+            studio.perform { $0 = updated }
+        } catch is SplitAllocation {
+            allocationReview = review
+        } catch { studio.error = error.localizedDescription }
+    }
     func assign(_ id: UUID?) {
-        studio.checkpoint()
-        for i in draft.items.indices where picked.contains(draft.items[i].id) { draft.items[i].info.scene = id }
-        draft.orderScenes()
+        var next = draft
+        for i in next.items.indices where picked.contains(next.items[i].id) { next.items[i].info.scene = id }
+        next.orderScenes()
+        if next != draft { crossScene = next }
     }
     func shift(_ scene: SequenceScene, _ delta: Int) {
         if let i = draft.state.scenes.firstIndex(of: scene), draft.state.scenes.indices.contains(i + delta) {
@@ -534,25 +638,22 @@ struct Board: View {
     }
     var schedulePanel: some View {
         VStack {
+            SheetHeading(title: "安排所选镜头")
+            Toggle("另排补拍 · 保留原有记录", isOn: $repeatShoot)
             Picker("拍摄日", selection: $existing) {
                 Text("新建拍摄日").tag(UUID?.none)
                 ForEach(days) { d in Text(d.label + " " + d.date).tag(Optional(d.id)) }
             }
             ChoiceCell(key: "机号", value: $camera)
             List(active) { s in
-                Text(draft.number(s) + " " + s.text + " · 已安排 \(studio.book.uses(s.id).count) 次")
+                Text(draft.number(s) + " " + s.text + " · 已安排 \(studio.book.activeUses(s.id).count) 次")
             }
             HStack {
                 Button("取消") { scheduling = false }
                 Spacer()
-                Button("确认追加（含重复排拍）") {
-                    let selected = active
-                    let owner = draft.owner
-                    studio.checkpoint()
-                    let id = studio.book.arrange(selected, owner: owner, day: existing, camera: camera)
-                    scheduling = false
-                    studio.jump(id, studio.book.drafts.first { $0.id == id }?.items.last?.id)
-                }
+                Button(repeatShoot ? "确认另排补拍" : "安排未覆盖镜头") {
+                    sendToBoard(existing, dayMode: true)
+                }.keyboardShortcut(.defaultAction)
             }
         }.padding().frame(width: 460, height: 350)
     }
@@ -585,6 +686,7 @@ extension Book {
             kind: .plan, title: String(format: "DAY %02d", group(.plan, owner).count + 1),
             project: project(owner)?.name ?? "", items: rows)
         d.state.owner = owner
+        registerDay(d)
         drafts.insert(d, at: 0)
         return d.id
     }

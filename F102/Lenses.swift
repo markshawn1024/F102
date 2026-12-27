@@ -91,6 +91,9 @@ extension Item {
         new.source = nil
         new.alternatives = []
         new.info.number = ""
+        new.info.frozenNumber = nil
+        new.info.releasedNumber = nil
+        new.info.omitted = nil
         new.info.scene = info.scene
         new.info.origin = nil
         new.info.setup = nil
@@ -114,6 +117,8 @@ extension Draft {
         return number(item, position: count + 1)
     }
     func number(_ item: Item, position: Int) -> String {
+        if let frozen = item.info.frozenNumber { return frozen }
+        if let released = item.info.releasedNumber, item.info.number == released { return released }
         let prefix = sceneNumber(item.info.scene)
         let value = item.info.number.isEmpty ? String(format: "%02d", position) : item.info.number
         return (prefix.isEmpty ? "" : prefix + "-") + value

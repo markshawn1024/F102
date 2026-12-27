@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F102 · 界面复核</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f3f6;--ink:#1c2431;--muted:#596878;--line:#d1d8df;--well:#fff;--blue:#1757bc}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px -apple-system,BlinkMacSystemFont,sans-serif;margin:0 auto;max-width:2400px;padding:3vw}header,nav,.controls,figcaption{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,figcaption{justify-content:space-between}b{font:600 15px ui-monospace,monospace;letter-spacing:.05em}h1{font-size:27px;margin:8px 0 15px;letter-spacing:.01em}
+button,select{font:inherit;padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--well);cursor:pointer;color:inherit}
+button:hover,select:hover{border-color:var(--blue)}button[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue)}nav{border-block:1px solid var(--line);padding:16px 0;margin-top:12px;gap:7px}nav button{background:none;border-color:transparent;padding:6px 11px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(530px,100%),1fr));gap:2vw}figure{margin:0}img{width:100%;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 26px #11223712}figcaption{margin:22px 0 10px;font-weight:600}p,span{color:var(--muted);font-size:14px;line-height:1.65;font-weight:400}a{color:var(--blue);text-decoration:none}footer{margin:20px 0;border-top:1px solid var(--line);padding:18px 0}#mode{display:flex;gap:6px}.solo{max-width:1500px;margin:auto}
+@media(prefers-color-scheme:dark){:root{--bg:#15171b;--ink:#f1f4f8;--muted:#bbc2cf;--well:#22252b;--line:#373d46;--blue:#3379d2}}
+</style>
+<header><div><b>F102　/　BATCH 2</b><h1>制片工作区 · 界面对照</h1></div>
+<div class="controls"><div id="mode"><button id="pair">前后对照</button><button id="new">试拍项目</button></div>
+<select id="size" aria-label="窗口尺寸"><option value="980">980 × 600</option><option selected value="1210">1210 × 780</option><option value="1500">1500 × 890</option></select>
+<select id="theme" aria-label="外观"><option value="light">浅色</option><option value="dark">深色</option></select></div></header>
+<nav aria-label="页面"></nav>
+<p id="note"></p><section></section>
+<footer><a href="样张/排期板.pdf">排期板 PDF ↗</a>　<a href="样张/顺场表.pdf">顺场表 PDF ↗</a>　<a href="样张/分景表.pdf">分景表 PDF ↗</a>　<a href="样张/换日后重导-V1.pdf">换日前的 DAY 01 通告 ↗</a>　<a href="样张/DAY02-V1.pdf">DAY 02 确认版 V1 ↗</a>　<a href="样张/DAY02-V2.pdf">DAY 02 调整后 V2 ↗</a></footer>
+<script>
+const $=s=>document.querySelector(s), sizes=['分镜表','拍摄计划','顺场表','分景表','排期板'],
+base=['创作稿','Moodboard','分镜表','故事板','拍摄计划','通告单','Setup','素材','设置'],
+trial=['排期板','顺场表','分景表','拍摄计划','通告单','通告差异','Setup','分镜表','故事板','创作稿','Moodboard','素材','设置']
+let paired=true, view='分镜表';
+function show(){
+  $('#pair').setAttribute('aria-pressed',paired);$('#new').setAttribute('aria-pressed',!paired)
+  const fixed=paired||!sizes.includes(view);$('#size').disabled=fixed
+  if(fixed)$('#size').value='1210'
+  const file=$('#size').value+'-'+$('#theme').value+'-'+view+'.png'
+  const nav=$('nav');nav.replaceChildren()
+  for(let label of paired?base:trial){let btn=document.createElement('button');btn.textContent=label;btn.setAttribute('aria-pressed',label===view);btn.onclick=()=>{view=label;show()};nav.append(btn)}
+  $('#note').textContent=(paired?'同一份合成资料，左右分别为基线与新版窗口内容。':'《数字人下班以后》及本地测试素材。排期板、顺场表、分景表、分镜表和拍摄计划可切换三档尺寸。')+'点击画面查看原图。'
+  const grid=$('section');grid.replaceChildren();grid.className=paired?'':'solo'
+  for(let dir of paired?['改造前','改造后']:['统筹与全貌']){
+    const url='界面对照/'+dir+'/'+file
+    const fig=document.createElement('figure');fig.innerHTML='<figcaption>'+(paired?dir+'　':'')+view+'<span>'+$('#size').selectedOptions[0].text+'　'+$('#theme').selectedOptions[0].text+'</span></figcaption><a target="_blank" href="'+url+'"><img alt="'+view+'" src="'+url+'"></a>';grid.append(fig)
+  }
+}
+$('#pair').onclick=()=>{paired=true;if(!base.includes(view))view='分镜表';show()}
+$('#new').onclick=()=>{paired=false;view='排期板';show()}
+$('#size').onchange=$('#theme').onchange=show;show()
+</script></html>

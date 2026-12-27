@@ -25,7 +25,11 @@ import UniformTypeIdentifiers
     var pending: Set<UUID> = []
     var loading = true
     var catalogDirty = false
-    init(_ path: URL = Paths.base) {
+    init(_ path: URL = Paths.base, deferred: Bool = false) {
+        if !deferred { openIndex(path) }
+    }
+    func openIndex(_ path: URL) {
+        guard db == nil, !locked else { return }
         do {
             let db = try IndexDB(path)
             let library = try db.all("catalog", Catalog.self).first ?? Catalog()

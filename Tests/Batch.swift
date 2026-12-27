@@ -418,7 +418,7 @@ extension Batch {
         s.loadInBackground(allowUpgrade: true)
         for _ in 0..<200 where s.loading { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(s.needsUpgrade || s.locked || s.dirty)
-        XCTAssertEqual(s.book.version, 1)
+        XCTAssertEqual(s.book.version, 2)
         XCTAssertEqual(s.book.drafts.first?.title, "合成旧稿")
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Backups").path))
     }

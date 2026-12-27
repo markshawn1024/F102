@@ -5,16 +5,19 @@ struct SceneForm: View {
     @Environment(\.dismiss) var dismiss
     @State var scene: SequenceScene
     @Binding var draft: Draft
+    var after: UUID? = nil
     @State var removing = false
+    @State var confirmChange = false
     var conflict: Bool {
         !scene.number.isEmpty
             && draft.state.scenes.contains { $0.id != scene.id && draft.sceneNumber($0.id) == scene.number }
     }
     var body: some View {
         VStack {
+            SheetHeading(title: "场次资料")
             Form {
                 TextField("场名", text: $scene.name)
-                TextField("手动场号", text: $scene.number)
+                TextField("手动场号", text: $scene.number).disabled(draft.state.numberLocked == true)
                 if conflict { Text("场号冲突，请调整").foregroundStyle(.red) }
                 HStack {
                     TextField("地点", text: $scene.place)
@@ -25,7 +28,7 @@ struct SceneForm: View {
                             set: { v in
                                 scene.location = v.first
                                 scene.place =
-                                    studio.book.project(draft.owner)?.resources.first { $0.id == v.first }?.name
+                                    studio.book.resources(draft.owner).first { $0.id == v.first }?.name
                                     ?? ""
                             }), single: true)
                 }
@@ -37,35 +40,69 @@ struct SceneForm: View {
             }.formStyle(.grouped)
             HStack {
                 if draft.state.scenes.contains(where: { $0.id == scene.id }) {
-                    Button("移除场次") { removing = true }
+                    if draft.state.numberLocked == true {
+                        Toggle(
+                            "已删减", isOn: Binding(get: { scene.omitted == true }, set: { scene.omitted = $0 }))
+                    } else {
+                        Button("移除场次") { removing = true }
+                    }
                 }
                 Spacer()
-                Button("取消") { dismiss() }
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存") {
-                    studio.checkpoint()
-                    if let i = draft.state.scenes.firstIndex(where: { $0.id == scene.id }) {
-                        draft.state.scenes[i] = scene
+                    if let original = draft.state.scenes.first(where: { $0.id == scene.id }),
+                        original.number != scene.number || original.omitted != scene.omitted
+                    {
+                        confirmChange = true
                     } else {
-                        draft.state.scenes.append(scene)
+                        commitScene()
                     }
-                    dismiss()
                 }.disabled(conflict).keyboardShortcut(.defaultAction)
             }
-        }.padding().frame(width: 460, height: 450)
+        }.padding(16).frame(width: 480, height: 495)
             .confirmationDialog(
-                "移除场次后 \(draft.items.filter{$0.info.scene == scene.id}.count) 镜移至独立镜头。", isPresented: $removing,
+                "修改场号或删减状态将影响关联镜头和未来安排。已确认通告保持原样。", isPresented: $confirmChange, titleVisibility: .visible
+            ) {
+                Button("确认更改") { commitScene() }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog(
+                "移除场次后 \(draft.items.filter{$0.info.scene == scene.id}.count) 镜移至独立镜头。已排和待排记录保留，整场事项改为独立安排。",
+                isPresented: $removing,
                 titleVisibility: .visible
             ) {
                 Button("移除", role: .destructive) {
-                    studio.checkpoint()
-                    draft.state.scenes.removeAll { $0.id == scene.id }
-                    for i in draft.items.indices where draft.items[i].info.scene == scene.id {
-                        draft.items[i].info.scene = nil
-                    }
-                    draft.orderScenes()
-                    dismiss()
+                    var next = draft
+                    next.detachScene(scene.id)
+                    if studio.perform({ try $0.applyBoardRevision(next) }) { dismiss() }
                 }
             }
+    }
+    private func commitScene() {
+        studio.checkpoint()
+        var next = draft
+        next.commitScene(scene, after: after)
+        draft = next
+        dismiss()
+    }
+}
+extension Draft {
+    mutating func commitScene(_ scene: SequenceScene, after: UUID?) {
+        let original = self
+        if let i = state.scenes.firstIndex(where: { $0.id == scene.id }) {
+            state.scenes[i] = scene
+        } else if let after, let i = state.scenes.firstIndex(where: { $0.id == after }) {
+            state.scenes.insert(scene, at: i + 1)
+        } else {
+            state.scenes.append(scene)
+        }
+        issueNewNumbers(previous: original)
+    }
+    mutating func detachScene(_ id: UUID) {
+        state.scenes.removeAll { $0.id == id }
+        for i in items.indices where items[i].info.scene == id { items[i].info.scene = nil }
+        if state.boardFilter == id.uuidString { state.boardFilter = nil }
+        orderScenes()
     }
 }
 struct ParameterEditor: View {
@@ -81,6 +118,7 @@ struct ParameterEditor: View {
     var patch: [String: String] { Dictionary(uniqueKeysWithValues: included.map { ($0, fields[$0] ?? "") }) }
     var body: some View {
         VStack {
+            SheetHeading(title: "镜头参数与预设")
             HStack {
                 Menu("载入组合") {
                     Button("人物采访 A 机") { load("人物采访 A 机", Vocabulary.interview) }
@@ -122,7 +160,7 @@ struct ParameterEditor: View {
             }
             Text("仅更新勾选字段。共享组合排除设备，未勾选的参数保持原值。").font(.caption)
             HStack {
-                Button("取消") { dismiss() }
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("应用到 \(ids.count) 镜") {
                     studio.checkpoint()
@@ -222,14 +260,16 @@ struct PictureVersions: View {
     @Binding var draft: Draft
     @State var item: Item
     @State private var zoom: String?
+    @State private var renumber = false
     @State private var message = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text("第 " + draft.number(item) + " 镜").font(.title2.bold())
-                Text("画面与版本").font(.title3)
+                Text("画面与版本").foregroundStyle(.secondary)
                 Spacer()
-                TextField("手动镜号", text: $item.info.number).frame(width: 86)
+                TextField("手动镜号", text: $item.info.number).frame(width: 86).disabled(
+                    draft.state.numberLocked == true)
                 Button("手动导入…", systemImage: "photo.badge.plus") {
                     if let url = chooseImages().first {
                         do {
@@ -287,14 +327,32 @@ struct PictureVersions: View {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("完成") {
-                    if let i = draft.items.firstIndex(where: { $0.id == item.id }), draft.items[i] != item {
-                        studio.checkpoint()
-                        draft.items[i] = item
+                    if let current = draft.items.first(where: { $0.id == item.id }),
+                        current.info.number != item.info.number
+                    {
+                        renumber = true
+                    } else {
+                        commitPicture()
                     }
-                    dismiss()
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(18).frame(width: 780, height: 500)
+            .confirmationDialog(
+                "确认更改为 " + draft.number(item) + "？未来安排将使用新镜号。历史通告不变。", isPresented: $renumber,
+                titleVisibility: .visible
+            ) {
+                Button("确认改号") { commitPicture() }
+                Button("取消", role: .cancel) {}
+            }
+    }
+    func commitPicture() {
+        if let i = draft.items.firstIndex(where: { $0.id == item.id }), draft.items[i] != item {
+            studio.checkpoint()
+            var revised = item
+            if draft.items[i].info.number != item.info.number { revised.info.releasedNumber = nil }
+            draft.items[i] = revised
+        }
+        dismiss()
     }
     func tile(_ file: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {

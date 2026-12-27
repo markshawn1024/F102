@@ -1,15 +1,18 @@
+import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 
 enum SectionID: String, CaseIterable, Codable {
     case writing = "创作"
     case board = "分镜"
+    case production = "制片统筹"
     case day = "拍摄日"
     case media = "素材"
     var symbol: String {
         switch self {
         case .writing: "pencil.tip"
         case .board: "photo"
+        case .production: "rectangle.split.1x2"
         case .day: "calendar"
         case .media: "film"
         }
@@ -45,12 +48,13 @@ struct Draft: Identifiable, Codable, Equatable {
     var extra: DraftState?
     var label: String { title.isEmpty ? "未命名" + kind.rawValue : title }
 }
-struct Book: Codable {
+struct Book: Codable, Equatable {
     var drafts: [Draft] = []
     var selected: UUID?
     var tab: SectionID = .day
     var version: Int?
     var preferences: Preferences?
+    var productions: [ProductionPlan]?
     var current: Int? { drafts.firstIndex { $0.id == selected && $0.kind.tab == tab } }
     var shots: [Item] { drafts.filter { $0.kind == .shots }.flatMap(\.items) }
     func shotName(_ id: UUID?) -> String {
@@ -76,6 +80,7 @@ struct Book: Codable {
         prefs.last[memoryKey] = draft.id
     }
     mutating func add(_ draft: Draft) {
+        registerDay(draft)
         drafts.insert(draft, at: 0)
         open(draft)
     }
@@ -90,15 +95,32 @@ struct Book: Codable {
     }
     mutating func removeShot(_ id: UUID) { removeShots([id]) }
     mutating func removeShots(_ ids: Set<UUID>) {
-        // Resolve all display numbers before deleting the first shot.
-        for i in drafts.indices where drafts[i].kind == .plan {
-            for j in drafts[i].items.indices {
-                let row = drafts[i].items[j]
-                guard let id = row.source, ids.contains(id) else { continue }
-                let label = event(row)
-                drafts[i].items[j].text = label
-                drafts[i].items[j].source = nil
+        // A removed shot leaves its execution and duration in place. Never turn
+        // this snapshot into a placeholder that a later whole-scene edit can consume.
+        func detach(_ rows: inout [Item], _ strips: inout [Strip]) {
+            var affected = Set<UUID>()
+            for i in rows.indices {
+                guard let source = rows[i].source, ids.contains(source) else { continue }
+                affected.insert(rows[i].stripID)
+                rows[i].text = event(rows[i])
+                rows[i].source = nil
+                rows[i].info.detachedShot = true
             }
+            let live = Set(rows.filter { $0.source != nil }.map(\.stripID))
+            for i in strips.indices where affected.contains(strips[i].id) && !live.contains(strips[i].id) {
+                strips[i].scene = nil
+            }
+        }
+        for var plan in productions ?? [] {
+            detach(&plan.pending, &plan.strips)
+            setProduction(plan)
+        }
+        for i in drafts.indices where drafts[i].kind == .plan {
+            var day = drafts[i]
+            var strips = day.state.strips ?? []
+            detach(&day.items, &strips)
+            if day.state.strips != nil { day.state.strips = strips }
+            drafts[i] = day
         }
         for i in drafts.indices where drafts[i].kind == .shots {
             drafts[i].items.removeAll { ids.contains($0.id) }
@@ -111,18 +133,33 @@ struct Problem: LocalizedError {
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
+// Lock a stable inode across atomic renames. An uncooperative old writer must
+// still be closed for an upgrade. Never wait for another process on the UI thread.
+func withLibraryLock<T>(_ file: URL, _ action: () throws -> T) throws -> T {
+    let lock = file.deletingLastPathComponent().appendingPathComponent(".drafts.lock")
+    let fd = Darwin.open(lock.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw Problem("无法锁定稿件库，请检查写入权限。") }
+    defer { Darwin.close(fd) }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Problem("另一个窗口正在保存，请稍后重试。") }
+    return try action()
+}
 enum Paths {
     static let isTest =
         NSClassFromString("XCTestCase") != nil
         || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-    static let isolatedBuild =
-        Bundle.main.bundlePath.contains("/Build/Products/") || Bundle.main.bundlePath.contains("/Previews/")
-        || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    #if DEBUG
+        static let isolatedBuild = true
+    #else
+        static let isolatedBuild =
+            Bundle.main.bundlePath.contains("/Build/Products/") || Bundle.main.bundlePath.contains("/Previews/")
+            || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    #endif
     static let base: URL = {
         if isTest { return FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
         if let root = ProcessInfo.processInfo.environment["F102_HOME"] { return URL(fileURLWithPath: root) }
         if isolatedBuild {
-            return FileManager.default.temporaryDirectory.appendingPathComponent("F102-Development")
+            return FileManager.default.temporaryDirectory.appendingPathComponent(
+                "F102-Development-" + UUID().uuidString)
         }
         return URL.applicationSupportDirectory.appendingPathComponent("F102")
     }()
@@ -142,10 +179,28 @@ enum Paths {
     private var revision = 0
     private var lastEdit: Date?
     private var explicitStep = false
+    @Published var showInspector = true
+    var productionReturns: [UUID: String] = [:]
+    @Published var creating: Kind?
+    var canvasHistory: ((Bool) -> Void)?
     @Published var settings = false
     @Published var history: [Book] = []
     @Published var future: [Book] = []
     @Published var trail: [(UUID, UUID?)] = []
+    func dispatchUndo(_ redoAction: Bool) {
+        let window = NSApp.keyWindow
+        if let editor = window?.firstResponder as? NSTextView {
+            guard !editor.hasMarkedText(), let manager = editor.undoManager else { return }
+            if redoAction { if manager.canRedo { manager.redo() } } else if manager.canUndo { manager.undo() }
+            return
+        }
+        if let canvasHistory {
+            canvasHistory(redoAction)
+            return
+        }
+        guard window?.sheetParent == nil, book.tab != .media else { return }
+        if redoAction { redo() } else { undo() }
+    }
     func checkpoint() {
         if history.count >= 40 { history.removeFirst() }
         history.append(book)
@@ -169,7 +224,11 @@ enum Paths {
             error = "来源已删除，快照仍保留"
             return
         }
-        if remember, let current = book.current {
+        if remember, book.tab == .production {
+            let token = UUID()
+            productionReturns[token] = book.prefs.scope
+            trail.append((token, nil))
+        } else if remember, let current = book.current {
             let d = book.drafts[current]
             trail.append((d.id, d.state.focus))
         }
@@ -195,7 +254,11 @@ enum Paths {
                         }
                         self.lastEdit = Date()
                     }
-                    self.book.drafts[i] = value
+                    var revised = value
+                    if revised.kind == .shots && revised.state.numberLocked == true {
+                        revised.issueNewNumbers(previous: self.book.drafts[i])
+                    }
+                    self.book.drafts[i] = revised
                 }
             })
     }
@@ -223,7 +286,7 @@ enum Paths {
                         return (Book(), archive, nil)
                     }
                     let value = try archive.read(url, allowUpgrade: allowUpgrade)
-                    return (value, archive, try Data(contentsOf: url))
+                    return (value, archive, archive.loadedBytes)
                 }.value
                 archive = result.1
                 lastSaved = result.2
@@ -243,8 +306,7 @@ enum Paths {
             if FileManager.default.fileExists(atPath: storage.path) {
                 book = try archive.read(storage)
             }
-            lastSaved =
-                FileManager.default.fileExists(atPath: storage.path) ? try Data(contentsOf: storage) : nil
+            lastSaved = archive.loadedBytes
             error = nil
             locked = false
             dirty = false
@@ -274,9 +336,12 @@ enum Paths {
         }
     }
     private func persist(_ bytes: Data) throws {
-        let disk = FileManager.default.fileExists(atPath: storage.path) ? try Data(contentsOf: storage) : nil
-        guard disk == lastSaved else { throw Problem("另一个版本已修改资料。当前编辑仍在内存中，请先备份并核对磁盘资料。") }
-        try bytes.write(to: storage, options: .atomic)
+        try withLibraryLock(storage) {
+            let disk =
+                FileManager.default.fileExists(atPath: storage.path) ? try Data(contentsOf: storage) : nil
+            guard disk == lastSaved else { throw Problem("另一个版本已修改资料。当前编辑仍在内存中，请先备份并核对磁盘资料。") }
+            try bytes.write(to: storage, options: .atomic)
+        }
         lastSaved = bytes
         dirty = false
     }

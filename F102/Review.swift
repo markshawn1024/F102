@@ -16,6 +16,7 @@ struct Review: View {
     @State private var confirmDiscard = false
     private var submitTitle: String {
         if started { return "仅重试未成功项" }
+        if LocalSettings.isolated { return "运行本地模拟" }
         if plan.comparing { return "确认生成 2 张" }
         return "确认并发送 \(plan.inputs.count) 条"
     }
@@ -27,7 +28,7 @@ struct Review: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(plan.comparing ? "同镜对比" : plan.purpose.rawValue).font(.title2.bold())
+                SheetHeading(title: plan.comparing ? "同镜对比" : plan.purpose.rawValue)
                 if plan.purpose == .drawing, let shot = plan.targets.first, let board = plan.version,
                     plan.comparing || plan.targets.count == 1
                 {
@@ -59,7 +60,10 @@ struct Review: View {
                     Text("\(plan.targets.count) 镜 · 仅文字，已跳过无描述的镜头")
                 }
             }
-            Text("仅发送所示指令、文字与勾选图片。每次可能计费，暂无估价。人物、构图与空间延续仅作参考。").font(.caption)
+            Text(
+                LocalSettings.isolated
+                    ? "隔离试用 · 本地模拟使用预设候选与合成样张，不联网，不代表实际模型效果。" : "仅发送所示指令、文字与勾选图片。每次可能计费，暂无估价。人物、构图与空间延续仅作参考。"
+            ).font(.caption)
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(plan.comparing ? "共用画面描述" : "请求预览 · \(plan.inputs.count) 条").font(.headline)
@@ -270,6 +274,13 @@ struct Review: View {
             defer {
                 job = nil
                 authorizing = false
+            }
+            if LocalSettings.isolated {
+                frozen = pending
+                authorizing = false
+                started = true
+                await suggestions.previewLocally(pending)
+                return
             }
             do {
                 _ = try config.endpoint()

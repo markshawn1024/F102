@@ -88,7 +88,8 @@ struct RequestPlan: Identifiable {
     var instructions: String {
         if purpose == .drawing {
             return purpose.instruction
-                + (detailed ? "精细电影感，呈现真实材质、环境光和空间层次，符合纪录片摄影。"
+                + (detailed
+                    ? "精细电影感，呈现真实材质、环境光和空间层次，符合纪录片摄影。"
                     : "黑白分镜线稿，白纸、清晰墨线、少量排线，突出构图与动作，不上色。")
                 + "只画一个瞬间，保持指定景别、角度和焦段。不要画字幕、镜号、参数、水印、标志或多格拼图。\n"
         }
@@ -174,7 +175,9 @@ struct RequestPlan: Identifiable {
         guard model.wholeMatch(of: /qwen[a-zA-Z0-9.\-]{1,70}/) != nil else { throw Problem("请填写千问模型 ID") }
         guard !model.isEmpty, !token.isEmpty else { throw Problem("先配置对应模型和密钥。未发送内容。") }
         guard inputs.indices.contains(index), !inputs[index].isEmpty else { throw Problem("没有可发送的文字") }
-        let url = try drawing ? service.imageEndpoint() : service.endpoint().appendingPathComponent("chat/completions")
+        let url =
+            try drawing
+            ? service.imageEndpoint() : service.endpoint().appendingPathComponent("chat/completions")
         let briefCheck = purpose == .coverage || (testing && purpose == .writing)
         var req = URLRequest(url: url, timeoutInterval: drawing || briefCheck ? 180 : 60)
         req.httpMethod = "POST"
@@ -197,7 +200,9 @@ struct RequestPlan: Identifiable {
                 let message: [String: Any] = ["role": "user", "content": parts]
                 content["input"] = ["messages": [message]]
                 var options: [String: Any] = ["n": 1, "prompt_extend": detailed, "response_format": "b64_json"]
-                if resolution != "auto" { options["size"] = resolution.replacingOccurrences(of: "x", with: "*") }
+                if resolution != "auto" {
+                    options["size"] = resolution.replacingOccurrences(of: "x", with: "*")
+                }
                 content["parameters"] = options
             } else {
                 content["prompt"] = instructions + text
@@ -345,6 +350,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     var online = false
     typealias Transport = (URLRequest) async throws -> (Data, Int)
     nonisolated static func send(_ request: URLRequest) async throws -> (Data, Int) {
+        guard !LocalSettings.isolated else { throw Problem("隔离试用已阻止联网。") }
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -413,8 +419,12 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                             data = try JSONSerialization.data(withJSONObject: [
                                 "data": [["b64_json": String(value.dropFirst(prefix.count))]]
                             ])
-                        } else { link = value }
-                    } else if obj?["error"] == nil, let entries = obj?["data"] as? [[String: Any]], entries.count == 1 {
+                        } else {
+                            link = value
+                        }
+                    } else if obj?["error"] == nil, let entries = obj?["data"] as? [[String: Any]],
+                        entries.count == 1
+                    {
                         link = entries.first?["url"] as? String
                     }
                     if let link {
@@ -495,7 +505,7 @@ extension RequestPlan {
             }
             aspect = p.fields["画幅"] ?? ""
         }
-        for d in book.group(.shots, scope) {
+        for d in book.group(.shots, scope) where d.state.privateSource != true {
             let scenes = d.state.scenes.map {
                 [$0.name, $0.interior, $0.period, $0.info].joined(separator: " ")
             }.joined(separator: "\n")
@@ -504,7 +514,7 @@ extension RequestPlan {
             if !scenes.isEmpty { context["场次 " + code] = Self.clean(scenes) }
             if !shots.isEmpty { context["相关镜头 " + code] = Self.clean(shots) }
         }
-        for d in book.group(.text, scope) {
+        for d in book.group(.text, scope) where d.state.privateSource != true {
             let text = d.items.filter { $0.image.isEmpty }.map(\.text).joined(separator: "\n")
             if !text.isEmpty { context["创作稿 " + String(d.id.uuidString.prefix(5))] = Self.clean(text) }
             if !d.state.style.isEmpty {

@@ -122,22 +122,36 @@ extension Board {
         }
     }
 }
-extension DayView {
-    func prepare(_ action: Purpose) {
+extension Book {
+    func dayRequest(_ action: Purpose, for draft: Draft) -> RequestPlan {
         var p = RequestPlan(action, "")
-        p.attach(draft, studio.book)
-        p.targets = draft.items
+        let selected = boards(draft.owner)
+        let ids = Set(selected.map(\.id))
+        let shots = selected.flatMap(\.availableShots)
+        let eligible = Set(shots.map(\.id))
+        var scoped = self
+        scoped.drafts.removeAll { d in
+            d.state.privateSource == true || (d.kind == .shots && !ids.contains(d.id))
+        }
+        p.attach(draft, scoped)
+        func privateRow(_ row: Item) -> Bool {
+            draft.state.privateSource == true || row.info.privateSource == true
+                || (row.source.map { !eligible.contains($0) } ?? false)
+        }
+        p.targets = draft.items.map { privateRow($0) ? Item(id: $0.id) : $0 }
         if action == .planning { p.allowed = Set(draft.items.map(\.id)) }
         var places: [String: Int] = [:]
         var people: [UUID: Int] = [:]
         let lines = draft.items.map { r -> String in
+            if privateRow(r) {
+                return (action == .planning ? r.id.uuidString + " " : "") + "跨项目安排 · 已隐去"
+            }
             let shot = shots.first { $0.id == r.source }
             let setup = draft.state.setups.first { $0.id == r.info.setup }?.name ?? ""
             let tech =
                 shot.map { v in Vocabulary.tech.map { v[$0] }.filter { !$0.isEmpty }.joined(separator: " ") }
                 ?? ""
-            let linked = boards.contains { $0.items.contains(where: { $0.id == r.source }) }
-            let subject = r.source == nil || linked ? studio.book.event(r) : r.text
+            let subject = event(r)
             if !r.place.isEmpty && places[r.place] == nil { places[r.place] = places.count + 1 }
             let site = places[r.place].map { "场地\($0)" } ?? ""
             let team = (r.info.personnel + r.info.photographers).map { id -> String in
@@ -151,27 +165,32 @@ extension DayView {
             return (action == .planning ? r.id.uuidString + " " : "") + RequestPlan.clean(line)
         }
         p.inputs = [lines.joined(separator: "\n")]
-        task = p
+        return p
     }
+}
+extension DayView {
+    func prepare(_ action: Purpose) { task = studio.book.dayRequest(action, for: draft) }
     func acceptPlan(_ p: RequestPlan, _ rows: [Proposal]) throws {
         try p.validate(studio.book)
+        var next = studio.book
         if p.purpose == .lighting {
-            studio.checkpoint()
-            draft.items.append(Item(text: "准备清单", note: rows.map(\.text).joined(separator: "\n")))
+            let summary = rows.map(\.text).joined(separator: "\n")
+            let id = try next.addWork(draft.owner, title: "准备清单", minutes: nil, to: draft.id)
+            try next.editStrips(draft.owner, ids: [id]) { _, rows in
+                rows[0].note = summary
+                rows[0].info.internalOnly = true
+            }
         } else {
             let order = rows.compactMap(\.reference)
             guard order.count == draft.items.count, Set(order) == p.allowed else {
                 throw Problem("请保留全部计划项，可取消本次建议。")
             }
-            var sorted = order.compactMap { id in draft.items.first { $0.id == id } }
-            for (i, r) in draft.items.enumerated() where r.info.locked {
-                if let index = sorted.firstIndex(of: r) {
-                    sorted.remove(at: index)
-                    sorted.insert(r, at: i)
-                }
+            do {
+                try next.resequence(draft.id, rows: order)
+            } catch is SplitAllocation {
+                throw Problem("建议会拆开未分配工时的拍摄条。请先在单日计划中分配分钟数。")
             }
-            studio.checkpoint()
-            draft.items = sorted
         }
+        guard studio.perform({ $0 = next }) else { throw Problem("暂时无法写入拍摄日。") }
     }
 }

@@ -16,8 +16,11 @@ struct MediaBrowser: View {
     @State var title = ""
     @State var epoch = 0
     var body: some View {
-        VStack(spacing: 9) {
-            bar
+        VStack(spacing: 0) {
+            WorkHeader(title: "素材") {
+                bar
+                InspectorButton()
+            }
             if lib.locked {
                 Text("素材索引读取失败，请检查资料库后重新打开。")
             } else if lib.members.isEmpty && lib.catalog.choices.isEmpty {
@@ -29,48 +32,54 @@ struct MediaBrowser: View {
                     Button("打开素材文件夹") { lib.selectFolder() }.buttonStyle(.borderedProminent)
                 }
             } else {
-                filters
+                filters.padding(.horizontal, 16).padding(.vertical, 8)
                 Divider()
-                HStack(spacing: 10) {
-                    browser.frame(minWidth: 162, idealWidth: 235, maxWidth: 305)
-                    Divider()
-                    VStack {
-                        PlayerPane(deck: deck, library: lib).frame(
-                            minWidth: 295, maxWidth: .infinity, maxHeight: .infinity)
-                        navigation
-                    }.layoutPriority(1)
-                    Divider()
-                    inspector.frame(minWidth: 190, idealWidth: 240, maxWidth: 300)
+                WorkSplit(show: studio.showInspector) {
+                    HStack(spacing: 8) {
+                        browser.frame(minWidth: 154, idealWidth: 220, maxWidth: 286)
+                        Divider()
+                        VStack {
+                            PlayerPane(deck: deck, library: lib).frame(
+                                minWidth: 268, maxWidth: .infinity, maxHeight: .infinity)
+                            navigation
+                        }.layoutPriority(1)
+                    }.padding(10)
+                } inspector: {
+                    inspector.padding(12)
                 }
             }
-        }.padding(13)
-            .sheet(isPresented: $deliver) { Handoff(lib: lib) }.sheet(isPresented: $notes) { Notes(lib: lib) }
-            .alert("素材", isPresented: Binding(get: { lib.error != nil }, set: { if !$0 { lib.error = nil } })) {
-                Button("好") { lib.error = nil }
-            } message: {
-                Text(lib.error ?? "")
+        }
+        .sheet(isPresented: $deliver) { Handoff(lib: lib) }.sheet(isPresented: $notes) { Notes(lib: lib) }
+        .alert("素材", isPresented: Binding(get: { lib.error != nil }, set: { if !$0 { lib.error = nil } })) {
+            Button("好") { lib.error = nil }
+        } message: {
+            Text(lib.error ?? "")
+        }
+        .onAppear {
+            deck.watch()
+            let choice = lib.catalog.choices.first {
+                $0.id == lib.catalog.lastChoice && $0.media == lib.catalog.last
             }
-            .onAppear {
-                deck.watch()
-                let choice = lib.catalog.choices.first {
-                    $0.id == lib.catalog.lastChoice && $0.media == lib.catalog.last
-                }
-                deck.open(lib.selected, choice: choice)
-            }
-            .onDisappear { deck.leave() }
-            .onChange(of: lib.catalog.last) { _, _ in
-                if deck.media?.id != lib.catalog.last { deck.open(lib.selected) }
-            }
-            .onChange(of: lib.selected?.status) { _, _ in
-                if deck.media?.status != lib.selected?.status { deck.open(lib.selected) }
-            }
-            .onChange(of: lib.catalog.choices.count) { _, _ in pane = 1 }
-            .task { await lib.refresh() }
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification))
-        { _ in Task { await lib.refresh() } }
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) {
-                _ in Task { await lib.refresh() }
-            }
+            deck.open(lib.selected, choice: choice)
+        }
+        .onDisappear { deck.leave() }
+        .onChange(of: lib.catalog.last) { _, _ in
+            if deck.media?.id != lib.catalog.last { deck.open(lib.selected) }
+        }
+        .onChange(of: lib.selected?.status) { _, _ in
+            if deck.media?.status != lib.selected?.status { deck.open(lib.selected) }
+        }
+        .onChange(of: lib.catalog.choices.count) { _, _ in
+            pane = 1
+            studio.showInspector = true
+        }
+        .task { await lib.refresh() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) {
+            _ in Task { await lib.refresh() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) {
+            _ in Task { await lib.refresh() }
+        }
     }
     var bar: some View {
         HStack {
@@ -89,11 +98,14 @@ struct MediaBrowser: View {
             }.fixedSize().disabled(lib.scanning)
             if lib.scanning { Button("暂停") { lib.scanJob?.cancel() } }
             Text(lib.scanning || lib.filter.title.isEmpty ? lib.progress : lib.filter.title).font(.caption)
+                .frame(maxWidth: 145)
                 .lineLimit(1).foregroundStyle(.secondary)
-            Spacer()
-            Button("交给剪辑师") { deliver = true }
+            Button("交给剪辑师") { deliver = true }.fixedSize()
             Button("粘贴拍摄记录") { notes = true }
-            Button("精选 · \(lib.catalog.ordered.count)") { pane = 2 }
+            Button("精选 · \(lib.catalog.ordered.count)") {
+                pane = 2
+                studio.showInspector = true
+            }
             Button("导出 CSV") { lib.exportCSV() }.disabled(lib.catalog.ordered.isEmpty)
         }.disabled(lib.locked)
     }

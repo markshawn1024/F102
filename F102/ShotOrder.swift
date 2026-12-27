@@ -137,6 +137,8 @@ extension View {
 // Keep the gesture on the viewport, so the source row can scroll out of the lazy grid.
 @MainActor final class ShotViewport {
     weak var probe: NSView?
+    var clickFlags: NSEvent.ModifierFlags?
+    var shotRegions: [ShotRegion] = []
 
     func scroll(by delta: CGFloat) {
         guard let scroll = probe?.enclosingScrollView else { return }
@@ -159,12 +161,23 @@ struct ShotScrollProbe: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
+// A window can lay out a lazy table more than once per frame, especially
+// while resizing. Consume the final geometry without a SwiftUI state write.
+private struct ShotGeometrySink: NSViewRepresentable {
+    let viewport: ShotViewport
+    let regions: [ShotRegion]
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+    func updateNSView(_ view: NSView, context: Context) {
+        viewport.shotRegions = regions
+    }
+}
+
 struct ShotReorderGesture: ViewModifier {
     let viewport: ShotViewport
     let cards: Bool
     let selection: Set<UUID>
     let move: (Set<UUID>, ShotInsertion, UUID) -> Void
-    @State private var regions: [ShotRegion] = []
+    private var regions: [ShotRegion] { viewport.shotRegions }
     @State private var source: UUID?
     @State private var cursor = CGPoint.zero
     @State private var cancelled = false
@@ -183,7 +196,10 @@ struct ShotReorderGesture: ViewModifier {
     func body(content: Content) -> some View {
         GeometryReader { area in
             content
-                .onPreferenceChange(ShotRegions.self) { regions = $0 }
+                .overlayPreferenceValue(ShotRegions.self) { rows in
+                    ShotGeometrySink(viewport: viewport, regions: rows)
+                        .frame(width: 0, height: 0).allowsHitTesting(false)
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 5, coordinateSpace: .named("shotViewport"))
                         .updating($tracking) { _, active, _ in active = true }
@@ -224,6 +240,7 @@ struct ShotReorderGesture: ViewModifier {
     }
 
     private func feedback(in size: CGSize) -> some View {
+        let regions = self.regions
         let hit = target(at: cursor, in: size)
         let inside = CGRect(origin: .zero, size: size).contains(cursor)
         let edge = min(48, size.height / 5)
@@ -275,5 +292,112 @@ struct ShotReorderGesture: ViewModifier {
                     x: cards ? (after ? rect.maxX + 3 : rect.minX - 3) : rect.midX,
                     y: cards ? rect.midY : (after ? rect.maxY + 3 : rect.minY - 3))
         }
+    }
+}
+
+extension Book {
+    func activeUses(_ shot: UUID) -> [(Draft, Item)] {
+        uses(shot).filter { $0.1.info.status != "取消" }
+    }
+
+    // A narrative move must never resequence executions. Partition each existing strip
+    // by consecutive scene ownership, preserving every execution ID, source and Setup.
+    mutating func applyBoardRevision(_ revised: Draft, allocations: [UUID: Int] = [:]) throws {
+        guard revised.kind == .shots,
+            let board = drafts.firstIndex(where: {
+                $0.kind == .shots && $0.id == revised.id && $0.owner == revised.owner
+            })
+        else { throw Problem("分镜稿已变动，请重新选择。") }
+        let previous = drafts[board]
+        let owner = previous.owner
+        let members = Dictionary(uniqueKeysWithValues: revised.items.map { ($0.id, $0) })
+        guard Set(previous.items.map(\.id)) == Set(members.keys) else { throw Problem("镜头已变动，请重新核对。") }
+        let removed = Set(previous.state.scenes.map(\.id)).subtracting(revised.state.scenes.map(\.id))
+        let changed = Set(previous.items.filter { members[$0.id]?.info.scene != $0.info.scene }.map(\.id))
+        var next = self
+        var replacement = revised
+        replacement.issueNewNumbers(previous: previous)
+        next.drafts[board] = replacement
+        guard !changed.isEmpty || !removed.isEmpty else {
+            self = next
+            return
+        }
+        var needs = [WorkBlock]()
+        let destinations: [UUID?] = days(owner).map { $0.id } + [nil]
+        for day in destinations {
+            let original = blocks(owner, day: day)
+            var rebuilt = [WorkBlock]()
+            var refresh = false
+            for block in original {
+                let sceneGone = block.strip.scene.map(removed.contains) == true
+                guard sceneGone || block.rows.contains(where: { $0.source.map(changed.contains) == true })
+                else {
+                    rebuilt.append(block)
+                    continue
+                }
+                var parts = [WorkBlock]()
+                for row in block.rows {
+                    let scene: UUID?
+                    if let source = row.source, let shot = members[source] {
+                        scene = shot.info.scene
+                    } else {
+                        scene = (sceneGone || row.info.detachedShot == true) ? nil : block.strip.scene
+                    }
+                    if parts.isEmpty || parts.last?.strip.scene != scene {
+                        var meta = block.strip
+                        meta.scene = scene
+                        if !parts.isEmpty { meta.id = UUID() }
+                        parts.append(WorkBlock(strip: meta, rows: [], day: day))
+                    }
+                    var item = row
+                    if parts.count > 1 { item.info.stripID = parts[parts.count - 1].id }
+                    parts[parts.count - 1].rows.append(item)
+                }
+                if parts.count > 1, let total = block.strip.estimate, !block.activeRows.isEmpty {
+                    guard !block.locked && !block.completed else {
+                        throw Problem("「\(block.strip.title)」含锁定或已完成的整条安排，请整组移场，或先核对并拆分拍摄条。")
+                    }
+                    if allocations.isEmpty {
+                        needs.append(block)
+                        continue
+                    }
+                    let minutes = block.activeRows.compactMap { ShootClock.duration(allocations[$0.id]) }
+                    guard minutes.count == block.activeRows.count, minutes.reduce(0, +) == total else {
+                        throw Problem("请按镜头分配「\(block.strip.title)」的 \(total) 分钟，合计保持不变。")
+                    }
+                    for i in parts.indices {
+                        parts[i].strip.estimate = nil
+                        for j in parts[i].rows.indices {
+                            let row = parts[i].rows[j]
+                            guard row.info.status != "取消" else { continue }
+                            if row.info.calculated != true, let range = row.manualRange,
+                                range.count != allocations[row.id]
+                            {
+                                throw Problem("分配结果与手填时段不符，请先在拍摄日核对。")
+                            }
+                            parts[i].rows[j].info.minutes = allocations[row.id]
+                        }
+                    }
+                    refresh = block.rows.contains { $0.info.calculated == true } || refresh
+                } else if parts.count > 1 {
+                    // No duplicated budget on cancelled groups, even if later restored.
+                    for i in parts.indices.dropFirst() { parts[i].strip.estimate = nil }
+                }
+                rebuilt += parts
+            }
+            guard rebuilt != original && needs.isEmpty else { continue }
+            if let day, let i = next.drafts.firstIndex(where: { $0.id == day }) {
+                next.drafts[i].items = rebuilt.flatMap(\.rows)
+                next.drafts[i].state.strips = rebuilt.map(\.strip)
+                if refresh { try next.calculateDay(day) }
+            } else {
+                var p = next.production(owner)
+                p.pending = rebuilt.flatMap(\.rows)
+                p.strips = rebuilt.map(\.strip)
+                next.setProduction(p)
+            }
+        }
+        if !needs.isEmpty { throw SplitAllocation(blocks: needs) }
+        self = next
     }
 }

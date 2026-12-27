@@ -7,7 +7,6 @@ extension Draft {
         var updated = value
         if independent {
             updated.id = UUID()
-            updated.history = []
             updated.name += " 副本"
         }
         if let n = state.setups.firstIndex(where: { $0.id == updated.id }) {
@@ -31,9 +30,9 @@ struct SetupChooser: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("机位灯光图 / Setup").font(.title2.bold())
+                SheetHeading(title: "机位灯光图 · Setup")
                 Spacer()
-                Button("关闭") { dismiss() }
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
                 Button("新建布置") { editing = Setup(name: "Setup \(draft.state.setups.count+1)") }
@@ -77,10 +76,9 @@ struct SetupChooser: View {
                 Section("从其他拍摄日复制") {
                     ForEach(studio.book.group(.plan, draft.owner).filter { $0.id != draft.id }) { day in
                         ForEach(day.state.setups.filter { query.isEmpty || $0.name.contains(query) }) { s in
-                            Button(day.label + " · " + s.name) {
+                            Button(studio.book.dayDisplay(day) + " · " + s.name) {
                                 var copy = s
                                 copy.id = UUID()
-                                copy.history = []
                                 editing = copy
                             }
                         }
@@ -113,7 +111,7 @@ struct SetupChooser: View {
                 }
             }
             Text(error).foregroundStyle(.orange)
-        }.padding().frame(width: 548, height: 400)
+        }.textFieldStyle(.roundedBorder).padding(20).frame(width: 566, height: 426)
             .sheet(item: $preview) { $0 }
             .sheet(item: $editing) { s in
                 SetupEditor(draft: $draft, row: row, setup: s) {
@@ -158,7 +156,7 @@ struct SetupEditor: View {
                     Button("A4 PDF") { paper().output() }
                     Button("高清 PNG") { paper().savePNG() }
                 }.fixedSize()
-                Button("取消") { dismiss() }
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 if linked.count > 1 { Button("复制后仅改本项") { save(true) } }
                 Button(linked.count > 1 ? "更新共用图（\(linked.count) 项）" : "保存并关联") { save(false) }.buttonStyle(
                     .borderedProminent)
@@ -172,7 +170,7 @@ struct SetupEditor: View {
             }.controlSize(.small)
             DrawingBoard(data: $setup.drawing, people: people)
             Text("视野及照明范围仅作示意。保存后可从历史恢复。").font(.caption).foregroundStyle(.secondary)
-        }.padding().frame(width: 850, height: 497).interactiveDismissDisabled()
+        }.padding(16).frame(width: 862, height: 498).interactiveDismissDisabled()
             .alert(
                 "输出提示",
                 isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })

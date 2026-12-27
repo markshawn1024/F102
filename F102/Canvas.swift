@@ -1,6 +1,14 @@
 import ImageIO
 import SwiftUI
 
+private enum ThumbnailStore {
+    static let memory: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        cache.countLimit = 240
+        return cache
+    }()
+}
 struct Thumb: View {
     @EnvironmentObject var studio: Studio
     let file: String
@@ -20,7 +28,13 @@ struct Thumb: View {
                 guard !file.isEmpty else { return }
                 let url = studio.url(file)
                 let pixels = limit
-                let cg = await Task.detached(priority: .utility) { Self.decode(url, pixels) }.value
+                let cg = await Task.detached(priority: .utility) { () -> CGImage? in
+                    let key = (url.path + "#\(pixels)") as NSString
+                    if let value = ThumbnailStore.memory.object(forKey: key) { return value }
+                    guard let value = Self.decode(url, pixels) else { return nil }
+                    ThumbnailStore.memory.setObject(value, forKey: key, cost: value.bytesPerRow * value.height)
+                    return value
+                }.value
                 if !Task.isCancelled { image = cg }
             }
     }
@@ -114,7 +128,7 @@ struct DrawingBoard: View {
                     }
                     Button("适应", systemImage: "arrow.up.left.and.arrow.down.right") {
                         data.fit(
-                            CGSize(width: geo.size.width - (inspector ? 188 : 0), height: geo.size.height - 52))
+                            CGSize(width: geo.size.width - (inspector ? 208 : 0), height: geo.size.height - 52))
                     }
                     Toggle("网格", isOn: $data.grid)
                     Toggle("吸附", isOn: $data.snap)
@@ -123,19 +137,35 @@ struct DrawingBoard: View {
                 }.controlSize(.small).labelStyle(.iconOnly)
                 HStack(spacing: 6) {
                     GeometryReader { box in field(box.size) }.coordinateSpace(name: "drawing").clipped()
-                    if inspector { ScrollView { properties }.frame(width: 172) }
+                    if inspector {
+                        Divider()
+                        ScrollView { properties.padding(.horizontal, 8) }.frame(width: 196)
+                    }
                 }
             }
-        }.confirmationDialog(
-            "从版面移除 \(selection.count) 个对象？原图保留。", isPresented: $remove, titleVisibility: .visible
-        ) {
-            Button("移除", role: .destructive) {
-                remember()
-                data.elements.removeAll { selection.contains($0.id) && !$0.locked }
-                selection = []
+        }.onAppear {
+            studio.canvasHistory = { redo in
+                if redo {
+                    if let d = later.popLast() {
+                        before.append(data)
+                        data = d
+                    }
+                } else if let d = before.popLast() {
+                    later.append(data)
+                    data = d
+                }
             }
-            Button("取消", role: .cancel) {}
-        }
+        }.onDisappear { studio.canvasHistory = nil }
+            .confirmationDialog(
+                "从版面移除 \(selection.count) 个对象？原图保留。", isPresented: $remove, titleVisibility: .visible
+            ) {
+                Button("移除", role: .destructive) {
+                    remember()
+                    data.elements.removeAll { selection.contains($0.id) && !$0.locked }
+                    selection = []
+                }
+                Button("取消", role: .cancel) {}
+            }
     }
     func field(_ size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {

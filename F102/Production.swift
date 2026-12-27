@@ -8,7 +8,7 @@ struct ManuscriptText: NSViewRepresentable {
         var parent: ManuscriptText
         init(_ parent: ManuscriptText) { self.parent = parent }
         func textDidChange(_ n: Notification) {
-            if let v = n.object as? NSTextView {
+            if let v = n.object as? NSTextView, !v.hasMarkedText() {
                 parent.text = v.string
                 parent.select(NSRange(location: 0, length: 0))
             }
@@ -26,6 +26,8 @@ struct ManuscriptText: NSViewRepresentable {
         view.allowsUndo = true
         view.delegate = context.coordinator
         view.font = .systemFont(ofSize: 15)
+        view.drawsBackground = false
+        scroll.drawsBackground = false
         view.textContainerInset = NSSize(width: 8, height: 10)
         return scroll
     }
@@ -137,6 +139,7 @@ struct ReferencePicker: View {
 struct Writing: View {
     @EnvironmentObject var studio: Studio
     @Binding var draft: Draft
+    @State var reveal: UUID?
     @State var preview: Diagram?
     @State var range: NSRange?
     @State var picked = Set<UUID>()
@@ -155,42 +158,65 @@ struct Writing: View {
     var origin: Origin? { draft.origin(picked, range: range) }
     var boards: [Draft] { studio.book.group(.shots, draft.owner) }
     var body: some View {
-        VStack {
-            HStack {
+        VStack(spacing: 0) {
+            WorkHeader(title: draft.label) {
+                DraftTitleButton(draft: $draft)
                 Picker("视图", selection: $draft.state.secondary) {
                     Text("创作稿").tag(false)
                     Text("Moodboard").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 182)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 175)
                 if !draft.state.secondary {
-                    Button("文字块", systemImage: "plus") {
-                        studio.checkpoint()
-                        draft.items.append(Item())
-                        draft.state.focus = draft.items.last?.id
+                    Menu("插入", systemImage: "plus") {
+                        Button("文字块") { addBlock() }
+                        Button("插入图片") { insert(chooseImages()) }
+                        Button("导入纯文本或 Markdown…") { importText() }
+                        Divider()
+                        ForEach(["文学脚本", "采访提纲"], id: \.self) { name in
+                            Button("追加" + name) {
+                                studio.checkpoint()
+                                draft.items += Templates.blocks(name)
+                            }
+                        }
+                    } primaryAction: {
+                        addBlock()
                     }
-                    Button("插入图片") { insert(chooseImages()) }
                     Menu("创建镜头") {
                         Button("单镜预览") { start(false) }
                         Button("按句拆分") { start(true) }
                         Button("AI 拆镜") { prepare("拆分镜头") }
-                    }.disabled(origin == nil).fixedSize()
-                    Menu("AI 写作") { ForEach(Self.tasks, id: \.self) { name in Button(name) { prepare(name) } } }
-                        .fixedSize()
+                    }.disabled(origin == nil).fixedSize().buttonStyle(.borderedProminent)
+                    Menu("AI 写作", systemImage: "sparkles") {
+                        ForEach(Self.tasks, id: \.self) { name in Button(name) { prepare(name) } }
+                    }.labelStyle(.iconOnly).fixedSize().help("AI 写作")
                 }
-                Spacer()
+                DraftOutput(draft: draft)
+                if !draft.state.secondary { InspectorButton() }
             }
             if draft.state.secondary {
-                Mood(draft: $draft)
+                Mood(draft: $draft).padding(12)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 12) { ForEach($draft.items) { $item in block($item).id(item.id) } }
-                    }.onChange(of: draft.state.focus, initial: true) { _, id in
-                        if let id { proxy.scrollTo(id, anchor: .center) }
+                WorkSplit(show: studio.showInspector) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach($draft.items) { $item in block($item).id(item.id) }
+                                if draft.items.isEmpty { Button("添加首段") { addBlock() }.padding(24) }
+                            }.padding(.horizontal, 16).padding(.vertical, 8)
+                        }
+                        .onAppear { if let id = draft.state.focus { proxy.scrollTo(id) } }
+                        .onChange(of: reveal) { _, id in
+                            if let id {
+                                proxy.scrollTo(id)
+                                reveal = nil
+                            }
+                        }
+                        .dropDestination(for: URL.self) { urls, _ in
+                            insert(urls)
+                            return true
+                        }
                     }
-                    .dropDestination(for: URL.self) { urls, _ in
-                        insert(urls)
-                        return true
-                    }
+                } inspector: {
+                    manuscriptInspector
                 }
             }
         }
@@ -220,6 +246,73 @@ struct Writing: View {
                 clear()
             }
             Button("取消", role: .cancel) {}
+        }
+    }
+    func addBlock() {
+        studio.checkpoint()
+        let new = Item()
+        draft.items.append(new)
+        draft.state.focus = new.id
+        reveal = new.id
+    }
+    func importText() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .text]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            let blocks = content.components(separatedBy: "\n\n").filter { !$0.isEmpty }.map { Item(text: $0) }
+            guard !blocks.isEmpty else { throw Problem("文件中没有可导入的文字。") }
+            studio.checkpoint()
+            draft.items += blocks
+            reveal = blocks.first?.id
+        } catch { studio.error = error.localizedDescription }
+    }
+    var manuscriptInspector: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("创作稿").font(.headline)
+                TextField("稿件标题", text: $draft.title, axis: .vertical).textFieldStyle(.plain)
+                let count = draft.items.reduce(0) { $0 + $1.text.count }
+                Text("\(draft.items.count) 段  ·  \(count) 字  ·  \(draft.state.references.count) 张参考").font(
+                    .callout
+                ).foregroundStyle(.secondary)
+                Divider()
+                Text("段落与来源").font(.headline)
+                ForEach(Array(draft.items.enumerated()), id: \.element.id) { i, row in
+                    Button {
+                        picked = [row.id]
+                        range = nil
+                        reveal = row.id
+                        draft.state.focus = row.id
+                    } label: {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(String(format: "%02d", i + 1)).font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text(
+                                row.info.heading.isEmpty
+                                    ? (row.text.isEmpty ? "新段落" : row.text) : row.info.heading
+                            )
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                            .background(
+                                picked.contains(row.id) || draft.state.focus == row.id
+                                    ? Color.accentColor.opacity(0.12) : .clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+                    }.buttonStyle(.plain).help(row.text)
+                }
+                Divider()
+                Text("关联镜头").font(.headline)
+                if let id = draft.state.focus ?? picked.first {
+                    let children = studio.book.children(id)
+                    ForEach(children, id: \.1.id) { board, shot in
+                        Button(board.number(shot) + "  " + shot.text) { studio.jump(board.id, shot.id) }
+                            .buttonStyle(.link).lineLimit(2)
+                    }
+                    if children.isEmpty { Text("当前段落尚未拆镜").foregroundStyle(.secondary) }
+                }
+                Text("选中文字或勾选多个段落，再点「创建镜头」。").font(.callout).foregroundStyle(.secondary)
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
     func clear() {
@@ -256,9 +349,11 @@ struct Writing: View {
                         }
                     }.fixedSize()
                 }
-                Button("上移", systemImage: "chevron.up") { move(item, -1) }
-                Button("下移", systemImage: "chevron.down") { move(item, 1) }
-                Button("删除", systemImage: "trash") { removing = item }
+                Menu("段落操作", systemImage: "ellipsis.circle") {
+                    Button("上移") { move(item, -1) }
+                    Button("下移") { move(item, 1) }
+                    Button("删除", role: .destructive) { removing = item }
+                }.fixedSize().help("段落操作")
             }.buttonStyle(.borderless).labelStyle(.iconOnly)
             if item.image.isEmpty {
                 ManuscriptText(text: b.text) { r in
@@ -269,7 +364,7 @@ struct Writing: View {
                     } else if range != nil {
                         clear()
                     }
-                }.frame(height: 166)
+                }.frame(height: min(258, max(92, CGFloat(item.text.count / 37 + 1) * 23 + 30)))
             } else {
                 Button {
                     preview = Diagram(id: item.image)
@@ -285,11 +380,11 @@ struct Writing: View {
                     }
                 }
             }
-        }.padding(10).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8).stroke(
-                    draft.state.focus == item.id ? Color.accentColor : .clear)
+        }.padding(12).background(Color(nsColor: .textBackgroundColor))
+            .overlay(alignment: .leading) {
+                if draft.state.focus == item.id { Color.accentColor.frame(width: 2) }
             }
+            .overlay(alignment: .bottom) { Divider() }
     }
     func move(_ item: Item, _ d: Int) {
         if let i = draft.items.firstIndex(of: item), draft.items.indices.contains(i + d) {
@@ -367,6 +462,7 @@ struct Writing: View {
         studio.checkpoint()
         let shots = board.insertProposals(proposals, origin: origin, target: target)
         if let i = studio.book.drafts.firstIndex(where: { $0.id == board.id }) {
+            board.issueNewNumbers(previous: studio.book.drafts[i])
             studio.book.drafts[i] = board
         } else {
             studio.book.drafts.insert(board, at: 0)
@@ -409,7 +505,7 @@ struct Mood: View {
                     LazyHStack {
                         ForEach(looks) { r in tile(r) }
                     }
-                }.frame(height: 134)
+                }.frame(height: 125)
             }
             TextField("视觉风格说明", text: $draft.state.style, axis: .vertical).lineLimit(1...3)
             DrawingBoard(data: $draft.state.mood, mood: true)
