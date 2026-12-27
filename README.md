@@ -1,63 +1,91 @@
-# F102 · Mac 人物纪录片制作工具
+<p align="center">
+  <img src="F102/Assets.xcassets/AppIcon.appiconset/F102-512@1x.png" width="136" height="136" alt="F102">
+</p>
+<h1 align="center">F102 · Mac 纪录片制作工具</h1>
+<p align="center">
+  写采访提纲，画分镜，排拍摄日，把选好的片段交给剪辑师。<br>
+  <strong>macOS 14+ · Apple Silicon · 简体中文 · 本地优先</strong>
+</p>
+<p align="center">
+  <a href="https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-macOS-arm64.dmg"><strong>下载 F102 2.0</strong></a>　·　
+  <a href="https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-Trial-arm64.zip">试用完整示例</a>　·　
+  <a href="Batch2-Trial.zh-CN.md">十分钟上手</a>
+</p>
 
-F102 是一款面向人物纪录片制作的原生 Mac 应用，支持创作、分镜、拍摄安排、素材筛选与剪辑交接。
+## 已实现的功能
 
-Apple Silicon，部署目标 macOS 14，实际构建环境 macOS 27.3、Xcode 27.3、Swift 6.4.4。采用本机临时签名，未公证或发布。工程和界面为原生 SwiftUI 与 AppKit。Batch 2 与旧版共用应用标识，同一时间请只打开一个版本。
+**故事按叙事顺序写，现场按拍摄条件排。** 采访临时改到第二天，可以把整组镜头拖到新的拍摄日。F102 会重新计算收工时间，列出通告需要更新的内容，同时保留原来的分镜顺序和已确认的通告。
 
-## Batch 2 · 制片统筹
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/stripboard-dark.png">
+  <img src="docs/images/stripboard-light.png" alt="《数字人下班以后》的排期板。两天拍摄计划、待排区以及第 03 场的工时和机位设置。">
+</picture>
 
-请先用交付目录中的 **隔离试用.command** 打开《数字人下班以后》。直接打开 F102.app 会进入正式库，旧格式须先确认备份升级。查看[中文试用说明](Batch2-Trial.zh-CN.md)与[验收报告](docs/Batch2-Regression.zh-CN.md)。Batch 1 的报告仅适用于旧版本。
+*《数字人下班以后》试拍项目 · 6 场、8 镜、2 个拍摄日。第 03 场的两个镜头共用 40 分钟，手部补镜仍在待排区。*
 
-从工程根目录执行 `scripts/batch-test.sh batch2-final`，再执行 `scripts/package-batch2.sh` 构建本机 Release。记录两者输出的目录，用 `scripts/collect-batch2.sh artifacts/Batch2/时间戳 测试目录` 生成试用副本、样张和验收记录。可在最后加上本次交付的「界面对照」目录，复用基线进行同尺寸对照。应用和本机验收资料不上传仓库。
+| 工作区 | 可以做什么 |
+| --- | --- |
+| **创作** | 写人物小传、采访提纲和脚本。在 Moodboard 整理人物、构图和光影参考，选一段文字就能创建镜头。 |
+| **分镜** | 在分镜表里选景别、运镜和参数，切到故事板看镜头衔接。支持多选拖动、锁号、补号和参考图版本回退。 |
+| **制片统筹** | 用顺场表看故事顺序，用分景表归并实际拍摄地。在排期板（Stripboard）上拆合拍摄条、跨日移动、另排补拍，检查人员和机位冲突。 |
+| **拍摄日** | 安排布光、采访、转场与休息，绘制机位灯光图。计划有变时逐项核对通告，保留手工填写的到场时间、停车说明等信息。 |
+| **素材** | 直接打开已备份的素材目录，按标签和拍摄记录检索，预览 LUT，逐帧标记入出点，整理精选。原片保留原名和位置。 |
 
-统筹可在项目或未归组范围内打开。从顺场、分景或分镜选取整场与镜头，排到待排区或指定日。拖动换日保留原执行，选择补拍新增执行，通告需单独核对。
+| 分镜表 · 调整镜头参数 | 故事板 · 检查画面衔接 |
+| :---: | :---: |
+| ![分镜表与选中镜头的景别参数](docs/images/shot-list.png) | ![同一份分镜稿的故事板视图](docs/images/storyboard.png) |
 
-1. 从创作区写采访稿、排 Moodboard 或在任一模块新建独立稿件。选区创建镜头会保留来源快照。
-2. 在分镜表点选景别和技术参数，故事板共用同一批镜头。拖动镜号、画面或行内空白处排序。按住 ⌘ 多选或 ⇧ 连选后可整组拖动。自动镜号随顺序更新，手动镜号保留。多选后可以加入指定拍摄日，支持重复排拍。分镜顺序与拍摄顺序相互独立。
-3. 拍摄日按执行顺序排计划，在具体安排上新建或共享机位灯光图。更改共用图前检查关联项。确认通告后从旧版本另开草稿，核对计划差异再导出。独立通告以后可手工关联。
-4. 项目选择器只筛选前期稿件。「查看本范围引用」可核对关联。移动稿件会断开外部资源与上游引用，建议先复制再核对。
+**交付给摄制组**　创作稿、分镜表、故事板、顺场表、分景表、排期板、拍摄计划、通告单和机位灯光图均可导出 A4 PDF。机位灯光图还可导出 PNG。
 
-## 独立试用素材库
+**交付给剪辑师**　导出 Final Cut Pro 用的 FCPXML、DaVinci Resolve 用的 Final Cut Pro 7 XML，以及素材、选段和标记 CSV。精选时间线对帧率和音轨有要求，交接前请看[支持范围与核对方式](docs/Guide.zh-CN.md#交接复核)。
 
-1. 打开「素材」，选择「打开素材文件夹」，指向 [测试素材 B](artifacts/Samples/B)。不必建立项目或前期稿件。
-2. 选择 Jack 的 C0041.MP4，源起始码显示 01:00:00:00。按 I，播放一小段，暂停后按 O。O 包含当前帧，保存的终点是下一帧边界。用逐帧按钮可精确微调。光标在文本框中时请点击文件行或播放器后再按键。
-3. 从「保存选段」选「保存并加入精选」，修改选段名与标签。退出重开，在选段中点「回看」，或在「精选」调整顺序、连续预览并导出 CSV。
-4. 需要剪辑工程时选「交给剪辑师」，选择软件和范围，再选原片目录之外的位置。拖出原片只传整个文件，时间线才保留入出点。不要将同名文件按文件名自动重连。
+## 下载与使用
 
-- 扫描只引用文件。按来源、相对路径和卷、文件编号、大小、修改时间复核。目录离线请在「来源」菜单重新选择。身份冲突不会自动继承编辑。移出素材库只隐藏来源，可从来源菜单重新打开。筛选同类取并集，跨类取交集，智能集合保存规则，精选保存手工顺序。
-- 拍摄记录允许先粘贴再断句。空字段待确认，人工核对路径、摄影师、日期和冲突后再确认关联。建议和保存原文都不会自动关联。
-- 视频逐帧读取呈现样本时间，长片生成索引需要等待。LUT 仅读取标准 0…1 输入域的 3D .cube，尺寸 2 至 128。Sony 输入选项关闭 Core Image 工作空间转换，需自行提供匹配输入的 LUT。仅供视频预览，不约定监看色准。无时间码时标示相对位置。
-- 整条评价、时间点、选段各自独立。文件搜索和选段搜索可切换。照片和视频可共同筛选，整条加入精选仅针对有时长的视频。批量标签、场景和记录关联分别提供最近一次撤销。
+适用于配备 Apple 芯片的 Mac，系统需为 macOS 14 或更新版本。两个下载包都包含完整应用，**任选一个即可**。
 
-## 数据与开发
+| 用途 | 下载 | 打开方式 |
+| --- | --- | --- |
+| 先体验制片流程 | [隔离试用包 ZIP](https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-Trial-arm64.zip) | 完整解压，退出其他 F102，双击 `隔离试用.command`。确认窗口显示「隔离工作区」。示例和修改保存在独立目录，AI 使用本地模拟。 |
+| 使用自己的项目 | [正式安装包 DMG](https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-macOS-arm64.dmg) | 打开镜像，把 `F102.app` 拖到「应用程序」，推出镜像后从「应用程序」启动。直接打开应用会使用正式资料库。 |
 
-正式目录为 `~/Library/Application Support/F102`。drafts.json 存稿件和引用，Images 存参考图，index.sqlite 存素材索引与人工整理。先退出所有版本并备份整个目录。旧版用户点「备份并打开」后才转换稿件，原 JSON 及图片保存在同目录 Backups 下。需要回退时先另存当前目录，再从同一备份恢复原 JSON 和配套 Images，保留新版本库的完整副本及素材索引。已升级的稿件请勿用旧版本编辑。
+> **首次打开**　v2.0.0 使用本地临时签名，尚未经过 Apple 公证。若 macOS 拦截，请先核对[发布来源和 SHA-256](https://github.com/markshawn1024/F102/releases/tag/v2.0.0)，参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。请勿关闭系统防护。
+>
+> **已有旧版项目**　退出所有版本，保留旧应用，完整备份 `~/Library/Application Support/F102/` 后再升级。新格式无法由旧版安全写回。[升级与回退步骤](Batch2-Trial.zh-CN.md#使用正式库升级与回退)
 
-使用 [F102.xcodeproj](F102.xcodeproj) 的共享方案 F102。Xcode 派生产品和预览默认用临时开发目录，指定 F102_HOME 时使用隔离设置与测试凭证。XCTest 的工作库和输出分别隔离。仓库保留[历史任务书](F102-Codex-macOS-Full.zh-CN.md)和合成测试素材。缺测试片时可用带 libx264 的 ffmpeg 执行 scripts/fixtures.sh 生成。正常回归直接使用已有测试片。
+### 用试拍项目完成一次临时改期
 
-```sh
-scripts/batch-test.sh local
-run="$(ls -td .build/batch/local.*/ | head -1)"
-scripts/validate.sh "$run/Samples/C"
-scripts/package-batch2.sh --verify-only
-```
+1. 在「制片统筹 → 排期板」拖住「查看直播数据」左侧的拖柄，放到 DAY 02「转场至南山」之后。确认后，第一天缩短为 **75 分钟**，第二天延长为 **220 分钟**，预计 **20:10** 收工。
+2. 进入「拍摄日」，把 05 号条从 50 分钟改成 55 分钟。打开通告单 V2 草稿，逐项核对变化。新计划在 **20:15** 收工，V1 仍保留原安排。
+3. 按 ⌘S 保存。下次用同一个启动器打开，可以从上次的排期继续。想再拍一次请选「补拍」，原来的拍摄安排会保留。
 
-测试产物在独立目录的 Samples 下，其中 A 为分页样张、B 为测试素材副本、C 为 XML 与 CSV。Documentary 是试拍输出，Trial 是旧版合成样例。Batch2Trial 是新试拍库，Batch2Print 是初始印刷样张，Batch2Windows 是统筹和其他主要页面，ReleaseChecks 是旧库提示和第二天两版通告。保留所需证据后可清理已完成的测试目录。请保留版本管理中的 `artifacts/Samples/B` 原始测试素材。
+**只负责筛片？** 直接进入「素材 → 打开素材文件夹」，选择试用包的「测试素材」或自己的素材目录。用 I 和 O 标出片段，选择「保存并加入精选」，排好顺序后点「交给剪辑师」。无需先建分镜或拍摄计划。
 
-日常核验用 `--verify-only`，完成 Release 编译、验签和资源检查后不保留额外应用。正式交付时运行 `scripts/package-batch2.sh`，在新的时间戳目录生成一份签名应用。两种模式都清理本次临时构建目录。新版本验收后再归档旧应用，保留原报告与样张。重签名可能触发系统钥匙串重新授权。
+[十分钟试用说明](Batch2-Trial.zh-CN.md) · [进阶操作与源码构建](docs/Guide.zh-CN.md) · [2.0 测试报告](docs/Batch2-Regression.zh-CN.md)
 
-## 交接复核
+## 技术架构
 
-每次输出新目录，内含 XML、素材.csv、选段.csv、标记.csv 及说明。源时间保留有理数。精选时间线仅传递同帧率、帧边界明确、无偏移的常规视频及单轨单声道或双声道音频。可变帧率可在应用内按样本标记，时间线交接拒绝不规则采样、帧尾不完整、多音轨、混合帧率等情况。请按帧率拆单，或显式排除并查看报告。FCP 时间线默认 1080p，源文件仍为原分辨率。两端均不烘焙 LUT。
+F102 是用 Swift 编写的原生 macOS 应用。项目资料保存在本机，创作、制片和素材整理均可离线使用。
 
-- 历史记录中，Final Cut Pro 13.0.1 已用指定隔离库导入 25 fps 和 30000/1001 fps 的精选时间线。初次导入出现项目格式和 DF 属性警告，修复后使用独立 1080p 序列预设。复核脚本 [check-import.py](scripts/check-import.py) 依赖本地隔离测试资料库。测试副本添加了 [Apple 的导入选项](https://developer.apple.com/documentation/professional-video-applications/import-options) 指向独立资料库。新建空资源库，选择文件、导入、XML，再选 F102.fcpxml。确认素材路径、范围关键词、时间点标记和原片可延展性。不要把测试 XML 导入工作库。
-- Resolve 采用 [Final Cut Pro 7 XML](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Basics/Basics.html)，依据 [Resolve 20 手册的 XML 套底说明](https://documents.blackmagicdesign.com/UserManuals/DaVinci_Resolve_20_Reference_Manual.pdf#page=155)。本机未检测到 Resolve，未做应用内导入。请在新建的空项目中设定 25 fps，导入时间线 F102.xml，选择从原路径导入素材。遇同名片先按完整路径逐一核对。媒体池可按素材.csv 手工匹配字段，范围、标记和标签以 CSV 为准，不能保证直接映射。项目级 XML 不含剪辑序列。
-- 25 fps 样张应为 Jack 第 25–124 帧、Mark 第 100–149 帧、Mark 第 50–124 帧，帧号从零起。检查切点 100、150 和总长 225 帧（9 秒）。Jack 源首帧从 1 小时起。29.97 样张独立导入另一空项目，应为 60 帧（2.002 秒）。测试轨道是双声道 AAC 静音，不能据此确认可听声音、口型同步或实片色彩。
+| 层次 | 实现与设计取舍 |
+| --- | --- |
+| [窗口与交互](F102/Application.swift) | SwiftUI 组织工作区和检查器，AppKit 处理原生窗口、键盘和[排期板拖放](F102/StripboardDrag.swift)。 |
+| [制片数据](F102/ProductionPlan.swift) | 分镜描述要拍什么，排拍记录哪天拍、拍几次。两者用稳定 ID 关联。排期板和单日计划共享同一组执行记录，[通告](F102/Notices.swift)按版本保留快照。 |
+| [本地存储](F102/Workspace.swift) | 稿件与关联数据写入 drafts.json，导入的图片保存在 Images。[SQLite 索引](F102/Media.swift)单独保存素材引用和人工整理结果。 |
+| [媒体预览](F102/Viewer.swift)与[输出](F102/Delivery.swift) | AVFoundation、AVKit 和 Core Image 负责播放、选段与 LUT 预览。剪辑交接保留源时间信息，LUT 不写入原片。[印刷输出](F102/Print.swift)使用 PDFKit。 |
+| [AI 服务](F102/Bailian.swift) | 百炼连接配置与[请求处理](F102/Assistant.swift)分开，凭证保存在本机钥匙串。试用包使用[离线模拟](F102/OfflineReview.swift)。 |
 
-## 可选的百炼服务
+## 参考项目与工作流
 
-正式模式按 ⌘, 核对地域和业务空间，在本机导入单一有效凭证，或绑定已导入的待绑定项。凭证使用本机非同步钥匙串，不复用旧服务账户。旧凭证和文件不会自动清理。产品启动不扫描本地明文，也不发起付费请求。隔离试用默认不使用正式凭证。
+- **分镜设计参考**　[闪电分镜](https://apps.apple.com/cn/app/%E9%97%AA%E7%94%B5%E5%88%86%E9%95%9C/id1615425017) 展示了从填写镜头参数到预览故事板的流程。F102 让两种视图共用一份镜头数据，便于在现场调整拍摄顺序。
+- **排期工作流对照**　[StudioBinder 的 Stripboard](https://www.studiobinder.com/film-scheduling-software/) 可用于了解拍摄条与拍摄日的组织方式。F102 还允许没有分镜的采访先按整场排期，之后再补入镜头。
+- **剪辑交接依据**　Final Cut Pro 参考 [Apple FCPXML 规范](https://developer.apple.com/documentation/professional-video-applications/fcpxml-reference)。DaVinci Resolve 参考 [Blackmagic Design 使用手册](https://documents.blackmagicdesign.com/UserManuals/DaVinci_Resolve_20_Reference_Manual.pdf#page=155) 中的 XML 导入流程。本版已做文件结构检查，尚未在两款剪辑软件中重新实测导入。
 
-文字和视觉采用百炼兼容的 Chat Completions，北京默认空间生图走原生 DashScope 接口，其他配置走 Images Generations。先核对模型、脱敏文字、勾选的资料及图片用途。图片使用去除定位的 JPEG 副本。确认发送或连接测试可能计费。未核验的地域、模型和账户权限以用户主动在应用中发起的实际测试为准。不会读取微信、自动发送通告或上传原片。
+## 为什么选择阿里云百炼
 
-日常回归使用离线夹具。在线调用、移动盘性能、实体打印和剪辑软件内实测需要在目标环境单独核对。
+拍摄同一个镜头，策划需要从中文采访稿里拆出画面，摄影需要看懂参考图里的光线和构图，导演可能还想先看线稿、再决定是否生成精细图。百炼让团队可以用同一套服务完成这三件事。
+
+- **一套配置覆盖文字、读图与出图。** 文字与[视觉理解](https://help.aliyun.com/zh/model-studio/qwen-vl-compatible-with-openai)共用兼容接口，[千问图像生成与编辑](https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference)负责分镜参考画面。用户可以为线稿和精细图分别设置模型。
+- **按任务决定是否调用。** 写提纲、拆镜、分析视觉参考和生成分镜图都由用户发起。发送前可检查选中的文字与图片，生成结果经确认后才采用。已有手绘图或勘景照也可以直接导入。
+- **便于区分团队的服务配置。** F102 按地域和业务空间管理密钥与请求地址。更换项目环境时可以分别核对文字、读图和出图权限。各地域可用模型及凭证范围以[百炼官方说明](https://help.aliyun.com/zh/model-studio/get-api-key/)为准。
+
+正式模式按 **⌘,** 打开设置，选择地域、按需填写业务空间 ID，导入自己的 API Key 后再测试。在线测试和生成可能计费。未配置密钥也能完成手动作业。拍摄原片不会作为 AI 输入自动上传。
