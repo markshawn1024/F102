@@ -46,7 +46,7 @@ import UniformTypeIdentifiers
     }
     var members: [Media] {
         let roots = Set(catalog.roots.filter(\.active).map(\.id))
-        return files.values.filter { roots.contains($0.root) }.sorted {
+        return files.values.filter { roots.contains($0.root) && $0.cardRole != .preview }.sorted {
             $0.path.localizedStandardCompare($1.path) == .orderedAscending
         }
     }
@@ -180,15 +180,28 @@ import UniformTypeIdentifiers
                 flags.isRegularFile == true, flags.isSymbolicLink != true,
                 let stamp = try? Stamp(url)
             else { continue }
-            let relative = url.pathComponents.dropFirst(folder.pathComponents.count).joined(separator: "/")
+            // The enumerator may canonicalize /var to /private/var even when the input URL does not.
+            let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
+            let preview = Media.cameraThumbnail(url, depth: walker.level)
+            var previous = old.removeValue(forKey: relative)
+            if previous == nil, url.pathComponents.count != folder.pathComponents.count + walker.level {
+                let legacy = url.pathComponents.dropFirst(folder.pathComponents.count).joined(separator: "/")
+                if old[legacy]?.path == url.path { previous = old.removeValue(forKey: legacy) }
+            }
+            if preview && previous == nil { continue }
             n += 1
-            if let m = old.removeValue(forKey: relative) {
+            if let m = previous {
                 let state: Availability = stamp == m.stamp ? .ready : .conflict
-                if state != m.status { await status(m.id, state) }
+                if state == .ready && (m.cardRole == nil || (m.cardRole == .preview) != preview) {
+                    let photo = m.cardRole == nil && !m.video && !preview ? await Probe.metadata(m) : nil
+                    try Task.checkCancellation()
+                    await refreshCard(m.id, preview: preview, photo: photo)
+                } else if state != m.status { await status(m.id, state) }
             } else {
                 var m = Media(root: source.id, path: url.path, relative: relative, stamp: stamp)
                 m.batch()
                 m.tech = await Probe.metadata(m)
+                m.indexCard(preview: false)
                 try Task.checkCancellation()
                 buffer.append(m)
                 if n == 1 || buffer.count >= 64 || Date().timeIntervalSince(last) > 0.25 {
@@ -202,6 +215,28 @@ import UniformTypeIdentifiers
         try Task.checkCancellation()
         await update(buffer)
         await applyStatus(old.values.map { ($0.id, .lost) })
+    }
+    private func refreshCard(_ id: UUID, preview: Bool, photo: Tech?) {
+        // Merge into the live row, preserving changes made while the scan was in progress.
+        guard var m = files[id] else { return }
+        m.status = .ready
+        if let photo, photo.issue.isEmpty { m.tech = photo }
+        var hide = preview
+        if preview {
+            var defaults = m
+            defaults.project = ""
+            defaults.person = ""
+            defaults.date = ""
+            defaults.batch()
+            let annotated = !m.name.isEmpty || !m.tags.isEmpty || !m.note.isEmpty || !m.camera.isEmpty
+                || !m.scene.isEmpty || m.pick != "未评" || m.rating != 0 || m.project != defaults.project
+                || m.person != defaults.person || m.date != defaults.date
+            hide = !annotated && !catalog.records.contains { $0.links.contains(id) }
+                && !catalog.points.contains { $0.media == id }
+        }
+        m.indexCard(preview: hide)
+        if hide && (selection.contains(id) || catalog.last == id) { choose(selection.subtracting([id])) }
+        update([m])
     }
     func count(_ n: Int) { progress = "已检查 \(n) 个文件" }
     func status(_ id: UUID, _ status: Availability) {
@@ -234,11 +269,43 @@ import UniformTypeIdentifiers
         if selected?.root == source.id { choose([]) }
     }
     func addChoice(_ file: Media, _ a: CMTime, _ b: CMTime, include: Bool) throws {
-        var c = try Choice(file, a, b)
-        c.name = file.label + " · \(catalog.choices.count+1)"
-        catalog.choices.append(c)
-        catalog.lastChoice = c.id
-        if include { append([c.id]) }
+        try saveChoice(file, a, b, name: "", replacing: nil, include: include)
+    }
+    func nextChoiceName(_ file: Media) -> String {
+        let names = Set(catalog.choices.filter { $0.media == file.id }.map(\.name))
+        let prefix = (file.name.isEmpty ? file.url.deletingPathExtension().lastPathComponent : file.name) + " · "
+        var number = names.count + 1
+        while names.contains(prefix + String(format: "%02d", number)) { number += 1 }
+        return prefix + String(format: "%02d", number)
+    }
+    @discardableResult
+    func saveChoice(_ file: Media, _ a: CMTime, _ b: CMTime, name: String, replacing id: UUID?, include: Bool)
+        throws -> Choice
+    {
+        guard !locked, let current = files[file.id], current.stamp == file.stamp, current.video,
+            current.status == .ready, current.verify() == .ready
+        else { throw Problem("原片离线或身份变化，请重新核对后保存选段") }
+        var choice = try Choice(current, a, b)
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var next = catalog
+        if let id {
+            guard let i = next.choices.firstIndex(where: { $0.id == id && $0.media == file.id }) else {
+                throw Problem("找不到要更新的选段，请重新选择")
+            }
+            next.choices[i].start = choice.start
+            next.choices[i].end = choice.end
+            if !title.isEmpty { next.choices[i].name = title }
+            choice = next.choices[i]
+        } else {
+            choice.name = title.isEmpty ? nextChoiceName(current) : title
+            next.choices.append(choice)
+        }
+        next.lastChoice = choice.id
+        if include && !next.reels[next.reel].order.contains(choice.id) {
+            next.reels[next.reel].order.append(choice.id)
+        }
+        catalog = next
+        return choice
     }
     func append(_ ids: [UUID]) {
         let index = catalog.reel

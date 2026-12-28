@@ -273,7 +273,7 @@ struct Delivery {
                         ? ""
                         : "<sourcetrack><mediatype>audio</mediatype><trackindex>\(channel)</trackindex></sourcetrack>"
                     let part = """
-                        <clipitem id="c\(n)-\(channel)"><name>\(name(m))</name><duration>\(m.tech.duration?.cm.count(frame) ?? 0)</duration>\(rate(frame))<start>\(offset)</start><end>\(end)</end><in>\(a)</in><out>\(b)</out>\(reference(m))\(track)\(links)</clipitem>
+                        <clipitem id="c\(n)-\(channel)"><name>\(c.name.isEmpty ? name(m) : c.name.escaped)</name><duration>\(m.tech.duration?.cm.count(frame) ?? 0)</duration>\(rate(frame))<start>\(offset)</start><end>\(end)</end><in>\(a)</in><out>\(b)</out>\(reference(m))\(track)\(links)</clipitem>
                         """
                     if channel == 0 { video += part } else { audio[channel - 1] += part }
                 }

@@ -7,8 +7,8 @@
   <strong>macOS 14+ · Apple Silicon · 简体中文 · 本地优先</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-macOS-arm64.dmg"><strong>下载 F102 2.0</strong></a>　·　
-  <a href="https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-Trial-arm64.zip">试用完整示例</a>　·　
+  <a href="https://github.com/markshawn1024/F102/releases/download/v2.1.0/F102-2.1-macOS-arm64.dmg"><strong>下载 F102 2.1</strong></a>　·　
+  <a href="https://github.com/markshawn1024/F102/releases/download/v2.1.0/F102-2.1-Trial-arm64.zip">试用完整示例</a>　·　
   <a href="Batch2-Trial.zh-CN.md">十分钟上手</a>
 </p>
 
@@ -29,11 +29,24 @@
 | **分镜** | 在分镜表里选景别、运镜和参数，切到故事板看镜头衔接。支持多选拖动、锁号、补号和参考图版本回退。 |
 | **制片统筹** | 用顺场表看故事顺序，用分景表归并实际拍摄地。在排期板（Stripboard）上拆合拍摄条、跨日移动、另排补拍，检查人员和机位冲突。 |
 | **拍摄日** | 安排布光、采访、转场与休息，绘制机位灯光图。计划有变时逐项核对通告，保留手工填写的到场时间、停车说明等信息。 |
-| **素材** | 直接打开已备份的素材目录，按标签和拍摄记录检索，预览 LUT，逐帧标记入出点，整理精选。原片保留原名和位置。 |
+| **素材** | 按日期、场景、摄影师、机位或标签找素材。在缩略图时间线上标入出点、命名选段、整理精选。支持匹配 Sony 相机 LUT 和手动导入，保留原片名称与位置。 |
 
 | 分镜表 · 调整镜头参数 | 故事板 · 检查画面衔接 |
 | :---: | :---: |
 | ![分镜表与选中镜头的景别参数](docs/images/shot-list.png) | ![同一份分镜稿的故事板视图](docs/images/storyboard.png) |
+
+### 2.1 新增选片时间线
+
+一条采访里有两句好用的回答，可以分别圈出、命名，再按叙事顺序加入精选。缩略图时间线支持 **1–32 倍缩放**。点已保存的片段就能回看，调整范围后仍保留评分、标签和精选顺序。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/timeline-dark.png">
+  <img src="docs/images/timeline-light.png" alt="C0041.MP4 合成素材的选片时间线。黄色手柄选中 90 帧，下面有开场和转场两个片段。">
+</picture>
+
+保留完整的 Sony 卡目录时，F102 会核对 S-Log3 的色域和相机记录指定的 LUT。匹配成功后，播放器和时间线缩略图同步预览，随时可以切回原片。也可[手动导入 .cube](docs/Guide.zh-CN.md#21-视频预览与相机-lut)。LUT 只用于选片预览。
+
+### 导出与交接
 
 **交付给摄制组**　创作稿、分镜表、故事板、顺场表、分景表、排期板、拍摄计划、通告单和机位灯光图均可导出 A4 PDF。机位灯光图还可导出 PNG。
 
@@ -45,10 +58,10 @@
 
 | 用途 | 下载 | 打开方式 |
 | --- | --- | --- |
-| 先体验制片流程 | [隔离试用包 ZIP](https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-Trial-arm64.zip) | 完整解压，退出其他 F102，双击 `隔离试用.command`。确认窗口显示「隔离工作区」。示例和修改保存在独立目录，AI 使用本地模拟。 |
-| 使用自己的项目 | [正式安装包 DMG](https://github.com/markshawn1024/F102/releases/download/v2.0.0/F102-2.0-macOS-arm64.dmg) | 打开镜像，把 `F102.app` 拖到「应用程序」，推出镜像后从「应用程序」启动。直接打开应用会使用正式资料库。 |
+| 先体验制片流程 | [隔离试用包 ZIP](https://github.com/markshawn1024/F102/releases/download/v2.1.0/F102-2.1-Trial-arm64.zip) | 完整解压，退出其他 F102，双击 `隔离试用.command`。确认窗口显示「隔离工作区」。示例和修改保存在独立目录，AI 使用本地模拟。 |
+| 使用自己的项目 | [正式安装包 DMG](https://github.com/markshawn1024/F102/releases/download/v2.1.0/F102-2.1-macOS-arm64.dmg) | 打开镜像，把 `F102.app` 拖到「应用程序」，推出镜像后从「应用程序」启动。直接打开应用会使用正式资料库。 |
 
-> **首次打开**　v2.0.0 使用本地临时签名，尚未经过 Apple 公证。若 macOS 拦截，请先核对[发布来源和 SHA-256](https://github.com/markshawn1024/F102/releases/tag/v2.0.0)，参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。请勿关闭系统防护。
+> **首次打开**　v2.1.0 使用本地临时签名，尚未经过 Apple 公证。若 macOS 拦截，请先核对[发布来源和 SHA-256](https://github.com/markshawn1024/F102/releases/tag/v2.1.0)，参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。请勿关闭系统防护。
 >
 > **已有旧版项目**　退出所有版本，保留旧应用，完整备份 `~/Library/Application Support/F102/` 后再升级。新格式无法由旧版安全写回。[升级与回退步骤](Batch2-Trial.zh-CN.md#使用正式库升级与回退)
 
@@ -58,9 +71,13 @@
 2. 进入「拍摄日」，把 05 号条从 50 分钟改成 55 分钟。打开通告单 V2 草稿，逐项核对变化。新计划在 **20:15** 收工，V1 仍保留原安排。
 3. 按 ⌘S 保存。下次用同一个启动器打开，可以从上次的排期继续。想再拍一次请选「补拍」，原来的拍摄安排会保留。
 
-**只负责筛片？** 直接进入「素材 → 打开素材文件夹」，选择试用包的「测试素材」或自己的素材目录。用 I 和 O 标出片段，选择「保存并加入精选」，排好顺序后点「交给剪辑师」。无需先建分镜或拍摄计划。
+### 只负责筛片？从「素材」直接开始
 
-[十分钟试用说明](Batch2-Trial.zh-CN.md) · [进阶操作与源码构建](docs/Guide.zh-CN.md) · [2.0 测试报告](docs/Batch2-Regression.zh-CN.md)
+1. 选择「打开素材文件夹」。试用时打开包内的「测试素材」，正式使用时选择已备份的素材目录。
+2. 点时间线缩略图，按 **I** 设入点、**空格** 播放或暂停、**O** 设出点。也可以按住 **⇧** 拖选。拖动黄色手柄微调，出点包含当前帧。
+3. 填写片段名，点「加入精选」保存。再点「新选段」继续挑选。在「精选」中排好顺序，点「交给剪辑师」选择交接格式。
+
+[十分钟试用说明](Batch2-Trial.zh-CN.md) · [进阶操作与源码构建](docs/Guide.zh-CN.md) · [2.1 发布与验证记录](https://github.com/markshawn1024/F102/releases/tag/v2.1.0)
 
 ## 技术架构
 
@@ -71,7 +88,7 @@ F102 是用 Swift 编写的原生 macOS 应用。项目资料保存在本机，�
 | [窗口与交互](F102/Application.swift) | SwiftUI 组织工作区和检查器，AppKit 处理原生窗口、键盘和[排期板拖放](F102/StripboardDrag.swift)。 |
 | [制片数据](F102/ProductionPlan.swift) | 分镜描述要拍什么，排拍记录哪天拍、拍几次。两者用稳定 ID 关联。排期板和单日计划共享同一组执行记录，[通告](F102/Notices.swift)按版本保留快照。 |
 | [本地存储](F102/Workspace.swift) | 稿件与关联数据写入 drafts.json，导入的图片保存在 Images。[SQLite 索引](F102/Media.swift)单独保存素材引用和人工整理结果。 |
-| [媒体预览](F102/Viewer.swift)与[输出](F102/Delivery.swift) | AVFoundation、AVKit 和 Core Image 负责播放、选段与 LUT 预览。剪辑交接保留源时间信息，LUT 不写入原片。[印刷输出](F102/Print.swift)使用 PDFKit。 |
+| [媒体预览](F102/Viewer.swift)与[输出](F102/Delivery.swift) | AVFoundation 和 AVKit 负责播放。[选片时间线](F102/SourceFilmstrip.swift)按原片的帧时间戳提取可见缩略图，与播放器共用 [Core Image 调色逻辑](F102/CameraLook.swift)。剪辑交接保留源时间信息。[印刷输出](F102/Print.swift)使用 PDFKit。 |
 | [AI 服务](F102/Bailian.swift) | 百炼连接配置与[请求处理](F102/Assistant.swift)分开，凭证保存在本机钥匙串。试用包使用[离线模拟](F102/OfflineReview.swift)。 |
 
 ## 参考项目与工作流

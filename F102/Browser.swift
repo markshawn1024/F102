@@ -36,16 +36,21 @@ struct MediaBrowser: View {
                 Divider()
                 WorkSplit(show: studio.showInspector) {
                     HStack(spacing: 8) {
-                        browser.frame(minWidth: 154, idealWidth: 220, maxWidth: 286)
+                        browser.frame(minWidth: 164, idealWidth: 216, maxWidth: 246)
                         Divider()
                         VStack {
                             PlayerPane(deck: deck, library: lib).frame(
-                                minWidth: 268, maxWidth: .infinity, maxHeight: .infinity)
+                                minWidth: 250, maxWidth: .infinity, maxHeight: .infinity)
                             navigation
                         }.layoutPriority(1)
                     }.padding(10)
                 } inspector: {
                     inspector.padding(12)
+                }
+                if let file = deck.media, file.video, file.status == .ready {
+                    Divider()
+                    SelectionTimeline(deck: deck, library: lib, file: file, onSelect: jump)
+                        .id(file.id)
                 }
             }
         }
@@ -71,7 +76,20 @@ struct MediaBrowser: View {
         }
         .onChange(of: lib.catalog.choices.count) { _, _ in
             pane = 1
-            studio.showInspector = true
+        }
+        .onChange(of: lib.catalog.choices.first(where: { $0.id == deck.editingID })?.name) { _, title in
+            if let title { deck.choiceName = title }
+        }
+        .onChange(of: deck.editingID) { previous, editing in
+            if editing == nil, previous != nil, previous == lib.catalog.lastChoice,
+                deck.media?.id == lib.catalog.last {
+                lib.catalog.lastChoice = nil
+            }
+        }
+        .onChange(of: deck.playingList) { wasPlaying, playing in
+            guard wasPlaying, !playing, let id = deck.editingID, let file = deck.media else { return }
+            if lib.catalog.last != file.id { lib.choose([file.id]) }
+            if lib.catalog.lastChoice != id { lib.catalog.lastChoice = id }
         }
         .task { await lib.refresh() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) {
@@ -115,7 +133,7 @@ struct MediaBrowser: View {
                 Text("文件").tag(0)
                 Text("选段").tag(1)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 120)
-            TextField("搜索文件名、标签、备注", text: $lib.filter.query)
+            TextField("搜索文件名、日期、场景、标签或备注", text: $lib.filter.query)
             Menu("筛选 · \(lib.filter.values.values.flatMap{$0}.count)") {
                 ForEach(Rule.fields, id: \.self) { field in
                     Menu(field) {
@@ -200,7 +218,8 @@ struct MediaBrowser: View {
                     } label: {
                         VStack(alignment: .leading) {
                             Text(c.name)
-                            Text(c.tags + "  " + c.start.string).font(.caption).foregroundStyle(.secondary)
+                            Text(SelectionTime.brief(c) + "  " + c.tags).font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
                 }.listStyle(.plain)
@@ -262,8 +281,8 @@ struct MediaBrowser: View {
                                 if c.media == m.id {
                                     VStack(alignment: .leading) {
                                         TextField("选段名称", text: $c.name)
-                                        Text("\(c.start.string) → \(c.end.string)").monospacedDigit().font(
-                                            .caption)
+                                            .help("修改选段名称，不改变原片文件名")
+                                        Text(SelectionTime.brief(c)).monospacedDigit().font(.caption)
                                         Stepper("评分 \(c.rating)", value: $c.rating, in: 0...5)
                                         TextField("选段标签", text: $c.tags)
                                         TextField("选段备注", text: $c.note, axis: .vertical)
@@ -294,7 +313,9 @@ struct MediaBrowser: View {
                                 }
                             }
                             ForEach(lib.catalog.points.filter { $0.media == m.id }) { p in
-                                Button("⚑ " + p.time.string + " " + p.text) { deck.seek(p.time.cm) }
+                                Button("⚑ " + SelectionTime.elapsed(p.time.cm) + " " + p.text) {
+                                    deck.seek(p.time.cm)
+                                }
                             }
                         }
                     } else {

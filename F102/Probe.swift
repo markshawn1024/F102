@@ -15,6 +15,9 @@ enum Probe {
             }
             t.width = info[kCGImagePropertyPixelWidth as String] as? Int ?? 0
             t.height = info[kCGImagePropertyPixelHeight as String] as? Int ?? 0
+            if (5...8).contains(info[kCGImagePropertyOrientation as String] as? Int ?? 1) {
+                (t.width, t.height) = (t.height, t.width)
+            }
             let exif = info[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
             let tiff = info[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
             t.created = exif["DateTimeOriginal"] as? String ?? ""
@@ -36,6 +39,7 @@ enum Probe {
             t.details = String(format: "%.3f fps", rate)
             if let date = try? await asset.load(.creationDate)?.load(.dateValue) {
                 let fmt = DateFormatter()
+                fmt.locale = Locale(identifier: "en_US_POSIX")
                 fmt.dateFormat = "yyyyMMdd HH:mm:ss"
                 t.created = fmt.string(from: date)
             }

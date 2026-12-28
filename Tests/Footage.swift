@@ -112,3 +112,83 @@ final class Footage: XCTestCase {
         XCTAssertEqual(Probe.position(pts[2], pts), 2)
     }
 }
+
+extension Footage {
+    func testCaptureDayValidatesAndRespectsExplicitDates() throws {
+        XCTAssertEqual(Tech(created: "2024:02:29 23:59:59").captureDay, "20240229")
+        XCTAssertEqual(Tech(created: "20261227 02:03:04").captureDay, "20261227")
+        for value in ["", "0000:00:00", "20230229", "2026:15:90", "24:01:23", "202601010"] {
+            XCTAssertNil(Tech(created: value).captureDay)
+        }
+        let url = fixtures.appendingPathComponent("B")
+        var m = Media(root: UUID(), path: url.path + "/项目-20260601-甲/C0001.MP4", relative: "", stamp: try Stamp(url))
+        m.tech.created = "20260602 08:30:00"
+        m.batch()
+        m.indexCard(preview: false)
+        XCTAssertEqual(m.date, "20260601")
+        m.date = ""
+        m.indexCard(preview: false)
+        XCTAssertTrue(m.date.isEmpty)
+        m.date = "20260112"
+        XCTAssertTrue(Rule(query: "20260112").matches(m))
+        XCTAssertTrue(Rule(query: "甲").matches(m))
+    }
+
+    @MainActor func testCardSkipsMatchedThumbnailsAndKeepsEdits() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let card = try root.appendingPathComponent("card").create()
+        let clips = try card.appendingPathComponent("M4ROOT/CLIP").create()
+        let thumbs = try card.appendingPathComponent("M4ROOT/THMBNL").create()
+        let photos = try card.appendingPathComponent("DCIM").create()
+        let clip = clips.appendingPathComponent("C0001.MP4")
+        try fm.copyItem(at: fixtures.appendingPathComponent("B/数字人-带货-20261223-Jack/PRIVATE/C0041.MP4"), to: clip)
+        let proxy = thumbs.appendingPathComponent("C0001T01.JPG")
+        let orphan = thumbs.appendingPathComponent("C0099T01.JPG")
+        let photo = photos.appendingPathComponent(proxy.lastPathComponent)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 40,
+            bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        let cg = try XCTUnwrap(bitmap.cgImage)
+        for file in [proxy, orphan, photo] {
+            let target = try XCTUnwrap(CGImageDestinationCreateWithURL(file as CFURL, "public.jpeg" as CFString, 1, nil))
+            CGImageDestinationAddImage(target, cg, [
+                kCGImagePropertyOrientation: 6,
+                kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2025:03:01 09:00:00"]
+            ] as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(target))
+        }
+        XCTAssertFalse(Media.cameraThumbnail(proxy, depth: 1))
+        let path = root.appendingPathComponent("index")
+        let library = Library(path)
+        library.start(card)
+        await library.scanJob?.value
+        XCTAssertNil(library.error)
+        XCTAssertEqual(Set(library.members.map(\.relative)), ["M4ROOT/CLIP/C0001.MP4", "DCIM/C0001T01.JPG", "M4ROOT/THMBNL/C0099T01.JPG"])
+        library.filter = Rule(values: ["日期": ["20250301"], "类型": ["照片"]])
+        XCTAssertEqual(library.results.count, 2)
+        var m = try XCTUnwrap(library.members.first { $0.relative == "DCIM/C0001T01.JPG" })
+        XCTAssertEqual(m.tech.width, 40)
+        XCTAssertEqual(m.tech.height, 80)
+        m.cardRole = nil
+        m.date = "20240101"
+        m.tags = "保留"
+        var old = Media(root: m.root, path: proxy.path, relative: "M4ROOT/THMBNL/C0001T01.JPG", stamp: try Stamp(proxy))
+        library.update([m, old])
+        library.choose([old.id])
+        library.start(card)
+        await library.scanJob?.value
+        let reopened = Library(path)
+        XCTAssertEqual(reopened.members.count, 3)
+        XCTAssertNil(reopened.selected)
+        XCTAssertEqual(reopened.files[m.id]?.date, "20240101")
+        XCTAssertEqual(reopened.files[m.id]?.tags, "保留")
+        XCTAssertEqual(reopened.files[old.id]?.cardRole, .preview)
+        old.note = "保留已有批注"
+        reopened.update([old])
+        reopened.start(card)
+        await reopened.scanJob?.value
+        XCTAssertEqual(reopened.members.first { $0.id == old.id }?.note, "保留已有批注")
+    }
+}

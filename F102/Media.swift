@@ -110,6 +110,18 @@ struct Tech: Codable {
     var width = 0, height = 0, details = "", created = ""
     var duration: Tick?, frame: Tick?, sourceFrame: Int64?, drop = false, variable = false, channels = 0, hz = 0
     var issue = ""
+    // EXIF stores yyyy:MM:dd, AVFoundation dates are formatted as yyyyMMdd.
+    var captureDay: String? {
+        guard let prefix = created.split(separator: " ").first,
+            prefix.wholeMatch(of: /(?:[0-9]{4}:[0-9]{2}:[0-9]{2}|[0-9]{8})/) != nil
+        else { return nil }
+        let day = prefix.filter { $0 != ":" }
+        guard let year = Int(day.prefix(4)), year > 0,
+            let month = Int(day.dropFirst(4).prefix(2)), let number = Int(day.suffix(2)),
+            DateComponents(year: year, month: month, day: number).isValidDate(in: Calendar(identifier: .gregorian))
+        else { return nil }
+        return String(day)
+    }
     func timecode(_ offset: Int64) -> String {
         guard let frame, frame.cm.seconds > 0 else { return "—" }
         let fps = Int64((1 / frame.cm.seconds).rounded())
@@ -139,10 +151,32 @@ struct Media: Codable, Identifiable {
     var project = "", date = "", person = "", camera = "", scene = "", tags = "", note = "", name = "",
         rating = 0, pick = "未评"
     var tech = Tech()
+    // nil for older indexes. Keep pre-existing camera thumbnails and their edits recoverable.
+    enum CardRole: String, Codable { case original, preview }
+    var cardRole: CardRole?
     var url: URL { URL(fileURLWithPath: path) }
     var file: String { url.lastPathComponent }
     var label: String { name.isEmpty ? file : name }
     var video: Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
+    static func cameraThumbnail(_ url: URL, depth: Int) -> Bool {
+        // A direct scan of THMBNL is explicit. Never inspect a sibling outside the selected folder.
+        guard depth >= 2, url.pathExtension.lowercased() == "jpg",
+            let match = url.deletingPathExtension().lastPathComponent.wholeMatch(of: /([Cc][0-9]{4})[Tt][0-9]{2}/)
+        else { return false }
+        let parent = url.deletingLastPathComponent()
+        let card = parent.deletingLastPathComponent()
+        guard parent.lastPathComponent.uppercased() == "THMBNL", card.lastPathComponent.uppercased() == "M4ROOT"
+        else { return false }
+        let clips = card.appendingPathComponent("CLIP", isDirectory: true)
+        guard (try? clips.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return false }
+        let clip = clips.appendingPathComponent(String(match.1) + ".MP4")
+        guard let flags = try? clip.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+        return flags.isRegularFile == true && flags.isSymbolicLink == false
+    }
+    mutating func indexCard(preview: Bool) {
+        if cardRole == nil, date.isEmpty, !preview { date = tech.captureDay ?? "" }
+        cardRole = preview ? .preview : .original
+    }
     func verify() -> Availability {
         guard let current = try? Stamp(url), FileManager.default.isReadableFile(atPath: path) else {
             return .lost
@@ -196,7 +230,8 @@ struct Rule: Identifiable, Codable {
         let f = Self.facets(m)
         for (k, v) in values where !v.isEmpty && v.isDisjoint(with: f[k] ?? []) { return false }
         let fields = [
-            m.file, m.name, m.tags, m.note, choice?.name ?? "", choice?.tags ?? "", choice?.note ?? "",
+            m.file, m.name, m.tags, m.note, m.date, m.project, m.person, m.camera, m.scene,
+            choice?.name ?? "", choice?.tags ?? "", choice?.note ?? "",
         ]
         return query.isEmpty || fields.contains { $0.localizedCaseInsensitiveContains(query) }
     }
